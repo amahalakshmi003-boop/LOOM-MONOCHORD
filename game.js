@@ -37,13 +37,14 @@
   };
 
   // Monochord string definitions (acoustic frequencies based on A3 = 220 Hz)
-  // On a monochord, frequency f = f0 / lengthRatio.
+  // On a monochord, dividing string length by exact rational ratio num:den
+  // yields exact frequency f = f0 * (den / num).
   const MONOCHORD_NOTCHES = [
-    { label: "1:2", ratio: 0.5, name: "Octave" },
-    { label: "2:3", ratio: 2 / 3, name: "Fifth" },
-    { label: "3:4", ratio: 0.75, name: "Fourth" },
-    { label: "5:6", ratio: 5 / 6, name: "Minor Third" },
-    { label: "1:1", ratio: 1.0, name: "Unison" },
+    { label: "1:3", num: 1, den: 3, ratio: 1 / 3, name: "Twelfth" },
+    { label: "1:2", num: 1, den: 2, ratio: 1 / 2, name: "Octave" },
+    { label: "2:3", num: 2, den: 3, ratio: 2 / 3, name: "Fifth" },
+    { label: "3:4", num: 3, den: 4, ratio: 3 / 4, name: "Fourth" },
+    { label: "1:1", num: 1, den: 1, ratio: 1.0, name: "Unison" },
   ];
 
   const LOOM_STRINGS = [
@@ -51,29 +52,29 @@
       id: "crimson",
       name: "I · Crimson Warp",
       color: "#c8463e",
-      targetNotch: 4, // 1:1
-      targetLabel: "1:1",
+      targetNotch: 3, // 3:4
+      targetLabel: "3:4",
     },
     {
       id: "saffron",
       name: "II · Saffron Warp",
       color: "#e2a732",
-      targetNotch: 2, // 3:4
-      targetLabel: "3:4",
+      targetNotch: 2, // 2:3
+      targetLabel: "2:3",
     },
     {
       id: "indigo",
       name: "III · Indigo Warp",
       color: "#4a80c4",
-      targetNotch: 1, // 2:3
-      targetLabel: "2:3",
+      targetNotch: 1, // 1:2
+      targetLabel: "1:2",
     },
     {
       id: "gold",
       name: "IV · Gold Silk",
       color: "#f0cc6e",
-      targetNotch: 0, // 1:2
-      targetLabel: "1:2",
+      targetNotch: 0, // 1:3
+      targetLabel: "1:3",
     },
   ];
 
@@ -173,12 +174,12 @@
     }
 
     playWeavePass(step) {
-      const notes = [220, 293.33, 330, 440];
+      const notes = [293.33, 330, 440, 660];
       this.playPluck(notes[step % notes.length], 0.9, 0.15);
     }
 
     playHarmonicFinale() {
-      const chord = [220, 293.33, 330, 440];
+      const chord = [293.33, 330, 440, 660];
       chord.forEach((f, idx) => {
         setTimeout(() => this.playPluck(f, 2.4, 0.18), idx * 140);
       });
@@ -254,9 +255,9 @@
       },
       hoveredHotspot: null,
       loom: {
-        // Initial dissonant/slack positions
-        notches: [3, 4, 3, 2],
-        bridgeRatios: [5 / 6, 1.0, 5 / 6, 0.75],
+        // Initial off-target positions (red feedback until tuned to target ratios)
+        notches: [4, 0, 3, 2],
+        bridgeRatios: [1.0, 1 / 3, 0.75, 2 / 3],
         vibrations: [0, 0, 0, 0],
         activeString: 0,
         draggingString: -1,
@@ -357,14 +358,14 @@
           audio.playPickup();
           helpers.say(
             "Drafting Desk",
-            "Found the Bone Tuning Fork (A3)! You also copy the G1278 Ratio Codex (1:1, 3:4, 2:3, 1:2) — press [J] or 'Codex' anytime."
+            "Found the Bone Tuning Fork (A3)! You also copy the G1278 Ratio Codex (3:4, 2:3, 1:2, 1:3) — press [J] or 'Codex' anytime."
           );
         } else {
           state.showCodex = true;
           audio.playPluck(293.33, 0.6, 0.12);
           helpers.say(
             "Ratio Codex",
-            "Sacred Loom Ratios: Crimson 1:1 · Saffron 3:4 · Indigo 2:3 · Gold 1:2."
+            "Sacred Loom Ratios: Crimson 3:4 · Saffron 2:3 · Indigo 1:2 · Gold 1:3."
           );
         }
       },
@@ -581,20 +582,42 @@
     return { board, stringLeft, stringRight, stringLen, stringYs };
   }
 
+  function evaluateBridgeDivision(idx) {
+    const s = LOOM_STRINGS[idx];
+    const targetNotch = MONOCHORD_NOTCHES[s.targetNotch];
+    const currentNotchIdx = state.loom.notches[idx];
+    const currentNotch = MONOCHORD_NOTCHES[currentNotchIdx];
+    const bridgeRatio = state.loom.bridgeRatios ? state.loom.bridgeRatios[idx] : currentNotch.ratio;
+
+    const targetRatio = targetNotch.num / targetNotch.den;
+    const isExactFraction = currentNotch.num * targetNotch.den === targetNotch.num * currentNotch.den;
+    const isWithinTolerance = Math.abs(bridgeRatio - targetRatio) <= 0.025;
+    const isMatch = state.loom.draggingString === idx ? isExactFraction && isWithinTolerance : isExactFraction;
+
+    // Exact inverse frequency calculation f = f0 * (den / num)
+    const exactFreq = 220 * (currentNotch.den / currentNotch.num);
+    return {
+      currentNotch,
+      targetNotch,
+      bridgeRatio,
+      exactFreq,
+      isMatch,
+    };
+  }
+
   function pluckLoomString(idx) {
-    const notchIdx = state.loom.notches[idx];
-    const ratio = MONOCHORD_NOTCHES[notchIdx].ratio;
-    const freq = 220 / ratio;
+    const evalResult = evaluateBridgeDivision(idx);
     state.loom.vibrations[idx] = 1.0;
-    audio.playPluck(freq, 1.5, 0.22);
+    audio.playPluck(evalResult.exactFreq, 1.5, 0.22);
   }
 
   function isLoomSolved() {
-    return LOOM_STRINGS.every((s, idx) => state.loom.notches[idx] === s.targetNotch);
+    return LOOM_STRINGS.every((_, idx) => evaluateBridgeDivision(idx).isMatch);
   }
 
   function startWeaving() {
     if (!isLoomSolved() || state.loom.weaving) return;
+    state.loom.draggingString = -1;
     state.loom.weaving = true;
     state.loom.weaveProgress = 0;
     state.loom.weavePassTimer = 0;
@@ -698,7 +721,7 @@
         startWeaving();
       } else {
         audio.playPluck(155, 0.4, 0.14);
-        helpers.say("Loom Monochord", "The chord is still out of tune. Match all 4 bridges to the Codex ratios (1:1, 3:4, 2:3, 1:2).");
+        helpers.say("Loom Monochord", "The chord is still out of tune. Align every red bridge to its target ratio (3:4, 2:3, 1:2, 1:3).");
       }
       return;
     }
@@ -706,7 +729,7 @@
     // Click on string track (grab & slide movable bridge) or left pluck button
     for (let i = 0; i < LOOM_STRINGS.length; i++) {
       const sy = stringYs[i];
-      if (pointInRect(pos.x, pos.y, { x: board.x + 22, y: sy - 16, w: 136, h: 32 })) {
+      if (pointInRect(pos.x, pos.y, { x: board.x + 22, y: sy - 17, w: 126, h: 34 })) {
         state.loom.activeString = i;
         pluckLoomString(i);
         return;
@@ -714,7 +737,7 @@
       if (Math.abs(pos.y - sy) <= 24 && pos.x >= stringLeft - 24 && pos.x <= stringLeft + stringLen + 24) {
         state.loom.activeString = i;
         state.loom.draggingString = i;
-        const clampedRatio = Math.max(0.5, Math.min(1.0, (pos.x - stringLeft) / stringLen));
+        const clampedRatio = Math.max(1 / 3, Math.min(1.0, (pos.x - stringLeft) / stringLen));
         state.loom.bridgeRatios[i] = clampedRatio;
         const bestNotch = nearestNotchForX(pos.x, stringLeft, stringLen);
         state.loom.notches[i] = bestNotch;
@@ -733,7 +756,7 @@
       const { stringLeft, stringLen, stringYs } = getLoomGeometry();
       if (state.loom.draggingString >= 0) {
         const idx = state.loom.draggingString;
-        const clampedRatio = Math.max(0.5, Math.min(1.0, (pos.x - stringLeft) / stringLen));
+        const clampedRatio = Math.max(1 / 3, Math.min(1.0, (pos.x - stringLeft) / stringLen));
         state.loom.bridgeRatios[idx] = clampedRatio;
         const bestNotch = nearestNotchForX(pos.x, stringLeft, stringLen);
         if (bestNotch !== state.loom.notches[idx]) {
@@ -2363,14 +2386,17 @@
   // 9. Monochord Tuning & Weaving Modal (Stage 2)
   // ------------------------------------------------------------------------
   function drawLoomOverlay() {
-    ctx.fillStyle = "rgba(10, 7, 5, 0.78)";
+    ctx.fillStyle = "rgba(10, 7, 5, 0.8)";
     ctx.fillRect(0, 0, CANVAS_W, 468);
 
     const { board, stringLeft, stringRight, stringLen, stringYs } = getLoomGeometry();
+    const solved = isLoomSolved();
 
-    // Wooden soundbox frame
+    // Wooden soundbox frame & brass corner mounts
     ctx.fillStyle = "#2b1d14";
     ctx.fillRect(board.x, board.y, board.w, board.h);
+    ctx.fillStyle = "#20140d";
+    ctx.fillRect(stringLeft - 16, 102, stringLen + 36, 264);
     ctx.strokeStyle = PALETTE.brass;
     ctx.lineWidth = 2.5;
     ctx.strokeRect(board.x, board.y, board.w, board.h);
@@ -2379,12 +2405,12 @@
     ctx.fillStyle = PALETTE.brassBright;
     ctx.font = "bold 18px Georgia, serif";
     ctx.textAlign = "left";
-    ctx.fillText("LOOM MONOCHORD — HARMONIC TUNING", board.x + 24, board.y + 34);
+    ctx.fillText("SHUTTLE-WEFT MONOCHORD — HARMONIC TUNING", board.x + 24, board.y + 34);
 
     ctx.fillStyle = PALETTE.parchment;
     ctx.font = "12px Georgia, serif";
     ctx.fillText(
-      "Click a notch or use Arrow Keys + Space to slide bridges to the Codex ratios (1:1, 3:4, 2:3, 1:2).",
+      "Drag or click notches (or use Arrow Keys + Space) to slide wooden bridges to the Codex ratios.",
       board.x + 24,
       board.y + 54
     );
@@ -2400,83 +2426,156 @@
     ctx.textAlign = "center";
     ctx.fillText("Back to Loft", board.x + board.w - 68, board.y + 32);
 
+    // Fixed Node Labels on top ruler
+    ctx.fillStyle = "#b8a27b";
+    ctx.font = "bold 10px Georgia, serif";
+    ctx.fillText("FIXED NUT (0)", stringLeft, 100);
+    ctx.fillText("FIXED ANCHOR (1)", stringRight - 14, 100);
+
     // Fretboard notch ruler guides
     ctx.font = "bold 11px Georgia, serif";
-    MONOCHORD_NOTCHES.forEach((n) => {
+    MONOCHORD_NOTCHES.forEach((n, nIdx) => {
       const nx = stringLeft + n.ratio * stringLen;
-      ctx.strokeStyle = "rgba(212, 168, 83, 0.25)";
-      ctx.lineWidth = 1;
+      const isHoverCol = state.loom.hoverNotch === nIdx;
+      ctx.strokeStyle = isHoverCol ? "rgba(243, 207, 122, 0.55)" : "rgba(212, 168, 83, 0.24)";
+      ctx.lineWidth = isHoverCol ? 1.8 : 1;
       ctx.beginPath();
-      ctx.moveTo(nx, 120);
-      ctx.lineTo(nx, 350);
+      ctx.moveTo(nx, 122);
+      ctx.lineTo(nx, 356);
       ctx.stroke();
 
-      ctx.fillStyle = PALETTE.brass;
-      ctx.fillText(n.label, nx, 114);
+      ctx.fillStyle = isHoverCol ? PALETTE.brassBright : PALETTE.brass;
+      ctx.fillText(n.label, nx, 116);
     });
 
-    // Draw the 4 strings
+    // Subtle harmonic weft threads connecting tuned strings vertically
+    const tunedCount = LOOM_STRINGS.filter((_, idx) => evaluateBridgeDivision(idx).isMatch).length;
+    if (tunedCount > 0) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(110, 231, 148, ${0.14 + tunedCount * 0.06})`;
+      ctx.lineWidth = 1.5;
+      for (let w = 0; w < tunedCount * 2; w++) {
+        const wx = stringLeft + 34 + w * 46;
+        ctx.beginPath();
+        ctx.moveTo(wx, 146);
+        ctx.lineTo(wx, 330);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Draw the 4 strings between two fixed nodes
     for (let i = 0; i < LOOM_STRINGS.length; i++) {
       const s = LOOM_STRINGS[i];
       const sy = stringYs[i];
       const notchIdx = state.loom.notches[i];
-      const ratio = MONOCHORD_NOTCHES[notchIdx].ratio;
-      const bridgeX = stringLeft + ratio * stringLen;
-      const inTune = notchIdx === s.targetNotch;
+      const evalDiv = evaluateBridgeDivision(i);
+      const notchInfo = evalDiv.currentNotch;
+      const smoothRatio = evalDiv.bridgeRatio;
+      const bridgeX = stringLeft + smoothRatio * stringLen;
+      const inTune = evalDiv.isMatch;
       const isSelected = state.loom.activeString === i;
+      const isDragging = state.loom.draggingString === i;
+      const isHovered = state.loom.hoverString === i;
 
-      // Pluck label button
-      ctx.fillStyle = isSelected ? "#453020" : "#22160f";
-      ctx.fillRect(board.x + 22, sy - 16, 128, 32);
-      ctx.strokeStyle = inTune ? "#78c88c" : isSelected ? PALETTE.brassBright : "#5e432d";
-      ctx.lineWidth = inTune || isSelected ? 2 : 1;
-      ctx.strokeRect(board.x + 22, sy - 16, 128, 32);
+      // Active / hovered track highlight
+      if (isSelected || isHovered || isDragging) {
+        ctx.fillStyle = inTune
+          ? "rgba(110, 231, 148, 0.07)"
+          : isDragging
+          ? "rgba(224, 90, 82, 0.09)"
+          : "rgba(212, 168, 83, 0.05)";
+        ctx.fillRect(stringLeft - 14, sy - 22, stringLen + 32, 44);
+      }
+
+      // Left pluck & ratio status button (green when matched, red when incorrect)
+      ctx.fillStyle = inTune ? "#193322" : isSelected ? "#3b1c1b" : "#2b1615";
+      ctx.fillRect(board.x + 22, sy - 17, 126, 34);
+      ctx.strokeStyle = inTune ? "#6ee794" : isSelected ? "#ff7b72" : "#d9534f";
+      ctx.lineWidth = isSelected ? 2.2 : 1.5;
+      ctx.strokeRect(board.x + 22, sy - 17, 126, 34);
 
       ctx.fillStyle = s.color;
-      ctx.font = "bold 12px Georgia, serif";
+      ctx.font = "bold 11.5px Georgia, serif";
       ctx.textAlign = "left";
-      ctx.fillText(s.name, board.x + 30, sy - 1);
-      ctx.fillStyle = inTune ? "#94e3a7" : "#b8a88b";
-      ctx.font = "11px Georgia, serif";
+      ctx.fillText(s.name, board.x + 29, sy - 2);
+      ctx.fillStyle = inTune ? "#94f2b1" : "#ffa19b";
+      ctx.font = "bold 10.5px Georgia, serif";
       ctx.fillText(
-        inTune ? `Tuned (${s.targetLabel})` : `Target: ${s.targetLabel}`,
-        board.x + 30,
+        inTune ? `MATCH · ${s.targetLabel}` : `${notchInfo.label} -> Target ${s.targetLabel}`,
+        board.x + 29,
         sy + 12
       );
 
-      // Fixed nut peg (left) & tail peg (right)
-      ctx.fillStyle = "#916b3b";
-      ctx.beginPath();
-      ctx.arc(stringLeft, sy, 5, 0, Math.PI * 2);
-      ctx.arc(stringRight, sy, 5, 0, Math.PI * 2);
-      ctx.fill();
+      // Notch socket inlays along each string
+      MONOCHORD_NOTCHES.forEach((n, nIdx) => {
+        const nx = stringLeft + n.ratio * stringLen;
+        const isCurrentNotch = nIdx === notchIdx;
+        const isHoverTarget = isHovered && state.loom.hoverNotch === nIdx;
+        ctx.fillStyle = isCurrentNotch
+          ? inTune
+            ? "#6ee794"
+            : "#e05a52"
+          : isHoverTarget
+          ? "#f3cf7a"
+          : "#563d28";
+        ctx.beginPath();
+        ctx.arc(nx, sy, isCurrentNotch || isHoverTarget ? 4.5 : 3, 0, Math.PI * 2);
+        ctx.fill();
+      });
 
-      // Inactive tail segment (right of bridge)
-      ctx.strokeStyle = "rgba(180, 165, 140, 0.25)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(bridgeX, sy);
-      ctx.lineTo(stringRight, sy);
-      ctx.stroke();
+      // Inactive / damped string segment (between movable bridge and right fixed anchor)
+      if (bridgeX < stringRight - 2) {
+        ctx.strokeStyle = "rgba(185, 168, 140, 0.28)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(bridgeX, sy);
+        ctx.lineTo(stringRight, sy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
-      // Active vibrating glowing segment (left of bridge)
+      // Active vibrating glowing segment (between left fixed nut and movable bridge)
       const vib = state.loom.vibrations[i];
+      const visualSpeed = 38 / Math.max(1 / 3, smoothRatio);
       ctx.save();
       ctx.strokeStyle = s.color;
-      ctx.shadowColor = s.color;
+      ctx.shadowColor = inTune ? "#6ee794" : s.color;
       ctx.shadowBlur = inTune ? 14 : vib > 0.05 ? 12 : 5;
       ctx.lineWidth = inTune ? 3.5 : 3;
       ctx.beginPath();
-      for (let px = stringLeft; px <= bridgeX; px += 4) {
-        const u = (px - stringLeft) / (bridgeX - stringLeft);
-        const amp = Math.sin(u * Math.PI) * vib * 11 * Math.sin(state.time * 52 + i);
+      for (let px = stringLeft; px <= bridgeX; px += 3) {
+        const u = (px - stringLeft) / Math.max(1, bridgeX - stringLeft);
+        const amp = Math.sin(u * Math.PI) * vib * 11 * Math.sin(state.time * visualSpeed + i);
         if (px === stringLeft) ctx.moveTo(px, sy + amp);
         else ctx.lineTo(px, sy + amp);
       }
       ctx.stroke();
       ctx.restore();
 
-      // Carved Wooden Bridge with Brass Saddle
+      // Two Fixed Anchor Nodes (left nut & right tail pin)
+      for (const nodeX of [stringLeft, stringRight]) {
+        ctx.fillStyle = "#3a2517";
+        ctx.beginPath();
+        ctx.arc(nodeX, sy, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = PALETTE.brass;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.fillStyle = PALETTE.brassBright;
+        ctx.beginPath();
+        ctx.arc(nodeX, sy, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Movable Carved Wooden Bridge with Green (Correct) / Red (Incorrect) Feedback
+      ctx.strokeStyle = inTune ? "rgba(110, 231, 148, 0.72)" : "rgba(224, 90, 82, 0.68)";
+      ctx.lineWidth = isDragging || isHovered ? 2.2 : 1.4;
+      ctx.beginPath();
+      ctx.arc(bridgeX, sy + 2, 16, 0, Math.PI * 2);
+      ctx.stroke();
+
       ctx.fillStyle = "#6e4629";
       ctx.beginPath();
       ctx.moveTo(bridgeX, sy - 11);
@@ -2488,27 +2587,48 @@
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // Brass crest saddle
-      ctx.fillStyle = inTune ? "#8ee0a0" : PALETTE.brassBright;
-      ctx.fillRect(bridgeX - 4, sy - 11, 8, 4);
+      // Colored crest saddle (green for match, red for mismatch)
+      ctx.fillStyle = inTune ? "#6ee794" : "#e05a52";
+      ctx.fillRect(bridgeX - 5, sy - 11, 10, 4.5);
+
+      // Clear String Division Ratio Badge above the bridge
+      const freqHz = Math.round(evalDiv.exactFreq);
+      const badgeText = inTune
+        ? `${notchInfo.label} · MATCH (${freqHz}Hz)`
+        : `${notchInfo.label} != ${s.targetLabel} (${freqHz}Hz)`;
+      ctx.font = "bold 10.5px Georgia, serif";
+      const bw = ctx.measureText(badgeText).width + 12;
+      const bx = Math.max(stringLeft + 6, Math.min(board.x + board.w - bw - 12, bridgeX - bw / 2));
+      const by = sy - 30;
+      ctx.fillStyle = inTune ? "#193b24" : "#451b1a";
+      ctx.fillRect(bx, by, bw, 16);
+      ctx.strokeStyle = inTune ? "#6ee794" : "#e05a52";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(bx, by, bw, 16);
+      ctx.fillStyle = inTune ? "#b8f9cb" : "#ffb6b1";
+      ctx.textAlign = "center";
+      ctx.fillText(badgeText, bx + bw / 2, by + 11.5);
     }
 
-    // Weaving Shuttle Pass Animation
-    if (state.loom.weaving) {
-      const prog = state.loom.weaveProgress;
-      const sx = stringLeft + Math.abs(Math.sin(prog * Math.PI * 5)) * stringLen;
-      const sy = 152 + prog * 168;
-      ctx.fillStyle = "#5c92db";
-      ctx.beginPath();
-      ctx.ellipse(sx, sy, 22, 8, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = PALETTE.brassBright;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
+    // Shuttle resting ready or gliding across the weft during weaving
+    const shuttleX = state.loom.weaving
+      ? stringLeft + Math.abs(Math.sin(state.loom.weaveProgress * Math.PI * 5)) * stringLen
+      : board.x + 88;
+    const shuttleY = state.loom.weaving ? 152 + state.loom.weaveProgress * 168 : board.y + board.h - 35;
+
+    ctx.save();
+    ctx.fillStyle = solved || state.loom.weaving ? "#4c80c4" : "#6e4e34";
+    ctx.beginPath();
+    ctx.ellipse(shuttleX, shuttleY, 24, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = solved ? PALETTE.brassBright : "#9e7c4c";
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.fillStyle = "#e8d8b5";
+    ctx.fillRect(shuttleX - 9, shuttleY - 2.5, 18, 5);
+    ctx.restore();
 
     // Weave Tapestry Button
-    const solved = isLoomSolved();
     const weaveBtn = { x: board.x + board.w / 2 - 115, y: board.y + board.h - 54, w: 230, h: 38 };
     ctx.fillStyle = solved ? "#2d5a3b" : "#241911";
     ctx.fillRect(weaveBtn.x, weaveBtn.y, weaveBtn.w, weaveBtn.h);
@@ -2557,10 +2677,10 @@
     ctx.fillText("Pythagorean String Ratios of the Celestial Tapestry", mx + mw / 2, my + 66);
 
     const rows = [
-      { color: "#c8463e", title: "I · Crimson Warp", ratio: "1 : 1  (Unison · Open String)" },
-      { color: "#e2a732", title: "II · Saffron Warp", ratio: "3 : 4  (Diatessaron · Fourth)" },
-      { color: "#4a80c4", title: "III · Indigo Warp", ratio: "2 : 3  (Diapente · Fifth)" },
-      { color: "#b68826", title: "IV · Gold Silk", ratio: "1 : 2  (Diapason · Octave)" },
+      { color: "#c8463e", title: "I · Crimson Warp", ratio: "3 : 4  (Diatessaron · Fourth)" },
+      { color: "#e2a732", title: "II · Saffron Warp", ratio: "2 : 3  (Diapente · Fifth)" },
+      { color: "#4a80c4", title: "III · Indigo Warp", ratio: "1 : 2  (Diapason · Octave)" },
+      { color: "#b68826", title: "IV · Gold Silk", ratio: "1 : 3  (Twelfth · Octave + Fifth)" },
     ];
 
     rows.forEach((r, idx) => {
