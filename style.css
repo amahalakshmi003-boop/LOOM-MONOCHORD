@@ -1,0 +1,133 @@
+/* ==========================================================================
+   G1278: Loom Monochord — Single-Screen Canvas Presentation
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+:root {
+  --bg-void: #0d0a08;
+  --timber-dark: #1d1510;
+  --timber-edge: #3b2a1e;
+  --brass-gold: #d4a853;
+  --brass-dim: #8a6c34;
+  --parchment: #efe3c8;
+  --ink-muted: #b5a58a;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 42%, #241912 0%, var(--bg-void) 78%);
+  color: var(--parchment);
+  font-family: Georgia, "Palatino Linotype", "Book Antiqua", serif;
+  user-select: none;
+}
+
+.stage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.frame-bezel {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 1040px);
+  max-height: 100%;
+  background: linear-gradient(180deg, #271c14 0%, var(--timber-dark) 100%);
+  border: 2px solid var(--timber-edge);
+  border-radius: 10px;
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.78),
+    inset 0 1px 0 rgba(212, 168, 83, 0.18);
+  padding: 10px 10px 8px;
+}
+
+#gameCanvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: calc(100vh - 86px);
+  aspect-ratio: 16 / 9;
+  background: #120d0a;
+  border: 1px solid #4d3726;
+  border-radius: 6px;
+  cursor: pointer;
+  outline: none;
+}
+
+#gameCanvas:focus-visible {
+  box-shadow: 0 0 0 2px var(--brass-gold);
+}
+
+.hud-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 4px 2px;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+
+.game-badge {
+  color: var(--brass-gold);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.controls-hint {
+  color: var(--ink-muted);
+  font-size: 12px;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.hud-actions button {
+  background: linear-gradient(180deg, #332419 0%, #221710 100%);
+  color: var(--parchment);
+  border: 1px solid var(--brass-dim);
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.hud-actions button:hover {
+  border-color: var(--brass-gold);
+  color: #fff5df;
+  background: linear-gradient(180deg, #422f20 0%, #2b1d14 100%);
+}
+
+.hud-actions button:active {
+  transform: translateY(1px);
+}
+
+@media (max-width: 720px) {
+  .controls-hint {
+    display: none;
+  }
+}

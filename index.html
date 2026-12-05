@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>G1278: Loom Monochord</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="stage" aria-label="G1278: Loom Monochord game viewport">
+    <div class="frame-bezel">
+      <canvas id="gameCanvas" width="960" height="540" tabindex="0">
+        Your browser does not support HTML5 Canvas.
+      </canvas>
+      <div class="hud-bar" aria-label="Game controls">
+        <span class="game-badge">G1278: LOOM MONOCHORD</span>
+        <span class="controls-hint">
+          Move: WASD / Arrows or Click &middot; Interact: E / Space / Click &middot; Journal: J
+        </span>
+        <div class="hud-actions">
+          <button id="btnJournal" type="button" title="Toggle Weaver's Codex (J)">Codex</button>
+          <button id="btnAudio" type="button" title="Toggle Acoustic Audio (M)">Sound: On</button>
+          <button id="btnReset" type="button" title="Restart Adventure">Restart</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>
