@@ -12,10 +12,11 @@
   const CANVAS_H = 540;
   const FLOOR_BOUNDS = { minX: 74, maxX: 886, minY: 326, maxY: 452 };
 
-  // Solid obstacles inside the walkable floor (e.g., drafting desk base, loom plinth)
+  // Solid obstacles inside the walkable floor (desk legs, loom plinth, wool basket)
   const OBSTACLES = [
     { x: 185, y: 315, w: 132, h: 42 }, // Drafting desk legs
     { x: 470, y: 312, w: 185, h: 40 }, // Great Loom base beam
+    { x: 686, y: 348, w: 66, h: 32 },  // Cedar wool basket base
   ];
 
   const PALETTE = {
@@ -238,8 +239,12 @@
         vx: 0,
         vy: 0,
         facing: 1, // 1 right, -1 left
+        dir: "down", // 'down' | 'up' | 'left' | 'right'
         walkCycle: 0,
         stepTimer: 0,
+        blinkTimer: 2.6,
+        isBlinking: false,
+        moveAmount: 0,
         target: null, // { x, y, onArrive }
       },
       dialogue: {
@@ -531,18 +536,31 @@
     return best;
   }
 
+  function faceHotspot(hs) {
+    const cx = hs.rect.x + hs.rect.w / 2;
+    const cy = hs.rect.y + hs.rect.h / 2;
+    const dx = cx - state.player.x;
+    const dy = cy - state.player.y;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      state.player.facing = dx >= 0 ? 1 : -1;
+      state.player.dir = dx >= 0 ? "right" : "left";
+    } else {
+      state.player.dir = dy < 0 ? "up" : "down";
+    }
+  }
+
   function triggerHotspot(hs) {
     if (!hs) return;
     const dist = Math.hypot(state.player.x - hs.walkTo.x, state.player.y - hs.walkTo.y);
     if (dist <= 32) {
-      state.player.facing = hs.rect.x + hs.rect.w / 2 >= state.player.x ? 1 : -1;
+      faceHotspot(hs);
       hs.interact(state, audio, helpers);
     } else {
       state.player.target = {
         x: hs.walkTo.x,
         y: hs.walkTo.y,
         onArrive: () => {
-          state.player.facing = hs.rect.x + hs.rect.w / 2 >= state.player.x ? 1 : -1;
+          faceHotspot(hs);
           hs.interact(state, audio, helpers);
         },
       };
@@ -807,6 +825,12 @@
     keys[e.key.toLowerCase()] = false;
   });
 
+  window.addEventListener("blur", () => {
+    for (const k of Object.keys(keys)) {
+      keys[k] = false;
+    }
+  });
+
   btnJournal.addEventListener("click", () => {
     if (state.mode === "title") state.mode = "loft";
     state.showCodex = !state.showCodex;
@@ -910,7 +934,8 @@
 
     if (state.mode !== "loft" || state.showCodex) return;
 
-    // Player keyboard movement
+    // Player smooth 4-way movement (WASD / Arrow keys + click-to-walk)
+    const p = state.player;
     let dx = 0;
     let dy = 0;
     if (keys["a"] || keys["arrowleft"]) dx -= 1;
@@ -918,65 +943,104 @@
     if (keys["w"] || keys["arrowup"]) dy -= 1;
     if (keys["s"] || keys["arrowdown"]) dy += 1;
 
-    const speed = 185;
-    let moving = false;
+    const maxSpeed = 188;
+    const accel = 15;
+    let targetVx = 0;
+    let targetVy = 0;
+    let arriving = false;
 
     if (dx !== 0 || dy !== 0) {
-      // Cancel auto-walk target on manual movement
-      state.player.target = null;
+      // Manual keyboard input overrides click-to-walk target
+      p.target = null;
       const len = Math.hypot(dx, dy);
-      dx /= len;
-      dy /= len;
-      const next = clampToFloor(state.player.x + dx * speed * dt, state.player.y + dy * speed * dt);
-      state.player.x = next.x;
-      state.player.y = next.y;
-      if (dx !== 0) state.player.facing = dx > 0 ? 1 : -1;
-      moving = true;
-    } else if (state.player.target) {
-      const tx = state.player.target.x - state.player.x;
-      const ty = state.player.target.y - state.player.y;
+      targetVx = (dx / len) * maxSpeed;
+      targetVy = (dy / len) * maxSpeed;
+    } else if (p.target) {
+      const tx = p.target.x - p.x;
+      const ty = p.target.y - p.y;
       const dist = Math.hypot(tx, ty);
       if (dist <= 6) {
-        const cb = state.player.target.onArrive;
-        state.player.x = state.player.target.x;
-        state.player.y = state.player.target.y;
-        state.player.target = null;
+        const cb = p.target.onArrive;
+        p.x = p.target.x;
+        p.y = p.target.y;
+        p.vx = 0;
+        p.vy = 0;
+        p.target = null;
+        arriving = true;
         if (cb) cb();
       } else {
-        const step = Math.min(dist, speed * dt);
-        const nx = (tx / dist) * step;
-        const ny = (ty / dist) * step;
-        const next = clampToFloor(state.player.x + nx, state.player.y + ny);
-        if (Math.hypot(next.x - state.player.x, next.y - state.player.y) < 0.25) {
-          // Blocked by furniture edge; try sliding along whichever axis is freer
-          const slideX = clampToFloor(state.player.x + Math.sign(tx) * step, state.player.y);
-          const slideY = clampToFloor(state.player.x, state.player.y + Math.sign(ty) * step);
-          if (Math.hypot(slideX.x - state.player.x, slideX.y - state.player.y) >= 0.25) {
-            state.player.x = slideX.x;
-          } else if (Math.hypot(slideY.x - state.player.x, slideY.y - state.player.y) >= 0.25) {
-            state.player.y = slideY.y;
-          } else {
-            state.player.target = null;
-          }
-        } else {
-          state.player.x = next.x;
-          state.player.y = next.y;
-        }
-        if (Math.abs(tx) > 2) state.player.facing = tx > 0 ? 1 : -1;
-        moving = true;
+        const approachSpeed = dist < 26 ? maxSpeed * (0.45 + (dist / 26) * 0.55) : maxSpeed;
+        targetVx = (tx / dist) * approachSpeed;
+        targetVy = (ty / dist) * approachSpeed;
       }
     }
 
-    if (moving) {
-      state.player.walkCycle += dt * 11;
-      state.player.stepTimer += dt;
-      if (state.player.stepTimer >= 0.34) {
-        state.player.stepTimer = 0;
+    if (!arriving) {
+      // Smooth exponential velocity easing for responsive starts and soft stops
+      const blend = 1 - Math.exp(-accel * dt);
+      p.vx += (targetVx - p.vx) * blend;
+      p.vy += (targetVy - p.vy) * blend;
+      if (targetVx === 0 && Math.abs(p.vx) < 3) p.vx = 0;
+      if (targetVy === 0 && Math.abs(p.vy) < 3) p.vy = 0;
+
+      const stepX = p.vx * dt;
+      const stepY = p.vy * dt;
+
+      if (stepX !== 0 || stepY !== 0) {
+        const next = clampToFloor(p.x + stepX, p.y + stepY);
+        const moved = Math.hypot(next.x - p.x, next.y - p.y);
+        if (p.target && moved < 0.2) {
+          // Blocked while auto-walking; slide along the freer axis
+          const slideX = clampToFloor(p.x + stepX, p.y);
+          const slideY = clampToFloor(p.x, p.y + stepY);
+          if (Math.hypot(slideX.x - p.x, slideX.y - p.y) >= 0.2) {
+            p.x = slideX.x;
+          } else if (Math.hypot(slideY.x - p.x, slideY.y - p.y) >= 0.2) {
+            p.y = slideY.y;
+          } else {
+            p.target = null;
+            p.vx = 0;
+            p.vy = 0;
+          }
+        } else {
+          p.x = next.x;
+          p.y = next.y;
+        }
+      }
+    }
+
+    const speedNow = Math.hypot(p.vx, p.vy);
+    p.moveAmount = Math.min(1, speedNow / maxSpeed);
+
+    // Update 4-direction facing from active input or velocity
+    if (speedNow > 12) {
+      if (Math.abs(p.vx) >= Math.abs(p.vy)) {
+        p.dir = p.vx > 0 ? "right" : "left";
+        p.facing = p.vx > 0 ? 1 : -1;
+      } else {
+        p.dir = p.vy < 0 ? "up" : "down";
+      }
+      p.walkCycle += dt * (8 + p.moveAmount * 5);
+      p.stepTimer += dt;
+      if (p.stepTimer >= 0.34) {
+        p.stepTimer = 0;
         audio.playStep();
       }
     } else {
-      state.player.walkCycle = 0;
-      state.player.stepTimer = 0.2;
+      p.walkCycle = 0;
+      p.stepTimer = 0.2;
+    }
+
+    // Idle eye-blink cycle
+    p.blinkTimer -= dt;
+    if (p.blinkTimer <= 0) {
+      if (p.isBlinking) {
+        p.isBlinking = false;
+        p.blinkTimer = 2.4 + Math.random() * 2.5;
+      } else {
+        p.isBlinking = true;
+        p.blinkTimer = 0.13;
+      }
     }
   }
 
@@ -988,7 +1052,6 @@
 
     drawLoftEnvironment();
     drawHotspots();
-    drawPlayer();
     drawSunbeamsAndDust();
     drawBottomHUD();
 
@@ -1509,8 +1572,16 @@
     drawDraftingDesk();
     drawSpindleRack();
     drawGreatLoom();
-    drawWoolBasket();
     drawResonanceChest();
+
+    // Depth-sort the foreground Cedar Wool Basket against the apprentice
+    if (state.player.y >= 378) {
+      drawWoolBasket();
+      drawPlayer();
+    } else {
+      drawPlayer();
+      drawWoolBasket();
+    }
 
     // Highlight hovered or nearby hotspot
     const target = state.hoveredHotspot || (state.mode === "loft" ? findNearestHotspot(state.player.x, state.player.y, 70) : null);
@@ -1898,60 +1969,171 @@
 
   function drawPlayer() {
     const p = state.player;
-    const bob = Math.abs(Math.sin(p.walkCycle)) * 4;
-    const legSwing = Math.sin(p.walkCycle) * 6;
+    const moveAmt = p.moveAmount || 0;
+    const idleBreath = Math.sin(state.time * 2.8) * 1.1 * (1 - moveAmt);
+    const bob = Math.abs(Math.sin(p.walkCycle)) * 3.6 * moveAmt + idleBreath;
+    const stride = Math.sin(p.walkCycle) * 5.5 * moveAmt;
+    const armSwing = Math.sin(p.walkCycle) * 5.0 * moveAmt;
+    const dir = p.dir || "down";
+    const scarfLag = -p.vx * 0.03 + Math.sin(state.time * 4.5) * (1.5 + moveAmt * 2.5);
 
     ctx.save();
     ctx.translate(p.x, p.y);
 
-    // Ground shadow
-    ctx.fillStyle = "rgba(0, 0, 0, 0.36)";
+    // Soft ground shadow
+    ctx.fillStyle = "rgba(10, 6, 4, 0.38)";
     ctx.beginPath();
-    ctx.ellipse(0, 2, 18, 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 2, 15 - moveAmt * 1.5, 5.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Boots
-    ctx.fillStyle = "#22160f";
-    ctx.fillRect(-9 + legSwing * 0.4, -8, 7, 9);
-    ctx.fillRect(2 - legSwing * 0.4, -8, 7, 9);
+    // Stepping leather boots
+    ctx.fillStyle = "#24160e";
+    if (dir === "left" || dir === "right") {
+      ctx.fillRect(-5 + stride, -8, 7, 8);
+      ctx.fillRect(-2 - stride, -8, 7, 8);
+    } else {
+      ctx.fillRect(-8, -8 + Math.max(0, -stride * 0.4), 6, 8);
+      ctx.fillRect(2, -8 + Math.max(0, stride * 0.4), 6, 8);
+    }
 
-    // Cloak & tunic
-    ctx.fillStyle = "#2f4e6e";
+    // Trailing woven apprentice scarf (drawn behind body when facing down/side)
+    if (dir !== "up") {
+      ctx.strokeStyle = "#b94137";
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-p.facing * 4, -42 - bob);
+      ctx.quadraticCurveTo(-p.facing * 11 + scarfLag, -32 - bob, -p.facing * 13 + scarfLag * 1.3, -21 - bob);
+      ctx.stroke();
+    }
+
+    // Back arm (side profile)
+    if (dir === "left" || dir === "right") {
+      ctx.fillStyle = "#26405b";
+      ctx.fillRect(p.facing * 2 - armSwing * 0.5, -39 - bob, 5, 13);
+    }
+
+    // Indigo weaver's tunic & flared skirt hem
+    ctx.fillStyle = "#2f5173";
     ctx.beginPath();
-    ctx.moveTo(-14, -10 - bob);
-    ctx.lineTo(14, -10 - bob);
-    ctx.lineTo(10, -48 - bob);
-    ctx.lineTo(-10, -48 - bob);
+    ctx.moveTo(-12, -8 - bob);
+    ctx.lineTo(12, -8 - bob);
+    ctx.lineTo(9, -43 - bob);
+    ctx.lineTo(-9, -43 - bob);
     ctx.closePath();
     ctx.fill();
+    ctx.strokeStyle = "#1b2e42";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
 
-    // Saffron weaver's sash
+    // Cream woven apprentice apron (front/side) & saffron sash
+    if (dir === "down") {
+      ctx.fillStyle = "#e6d8bc";
+      ctx.fillRect(-6, -24 - bob, 12, 15);
+      ctx.fillStyle = "#c9b58e";
+      ctx.fillRect(-5, -18 - bob, 10, 2); // Apron pocket trim
+    } else if (dir === "left" || dir === "right") {
+      ctx.fillStyle = "#e6d8bc";
+      ctx.fillRect(p.facing > 0 ? 1 : -7, -24 - bob, 6, 15);
+    }
+
+    // Saffron belt sash
     ctx.fillStyle = PALETTE.saffron;
-    ctx.fillRect(-10, -28 - bob, 20, 5);
+    ctx.fillRect(-9.5, -27 - bob, 19, 4.5);
+
+    // Tiny hanging brass bobbin charm at hip
+    ctx.fillStyle = PALETTE.brassBright;
+    ctx.beginPath();
+    ctx.arc(dir === "up" ? 7 : -p.facing * 8, -21 - bob, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Scarf collar wrap
+    ctx.fillStyle = "#c6483d";
+    ctx.fillRect(-8, -45 - bob, 16, 4.5);
 
     // Head
-    ctx.fillStyle = "#ebd0b2";
+    ctx.fillStyle = "#ecd1b4";
     ctx.beginPath();
-    ctx.arc(0, -58 - bob, 10.5, 0, Math.PI * 2);
+    ctx.arc(0, -54 - bob, 9.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Hood / Hair
-    ctx.fillStyle = "#4d2f22";
-    ctx.beginPath();
-    ctx.arc(-p.facing * 2, -60 - bob, 11, Math.PI * 0.85, Math.PI * 2.15);
-    ctx.fill();
+    // Auburn hair & apprentice hood/cap
+    ctx.fillStyle = "#543222";
+    if (dir === "up") {
+      // Full back of hood & braided hair tail
+      ctx.beginPath();
+      ctx.arc(0, -55 - bob, 10.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#3f2418";
+      ctx.fillRect(-2.5, -47 - bob, 5, 11);
+      // Scarf ribbon hanging down back
+      ctx.strokeStyle = "#c6483d";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(2, -43 - bob);
+      ctx.quadraticCurveTo(4 + scarfLag * 0.6, -33 - bob, 3 + scarfLag, -23 - bob);
+      ctx.stroke();
+    } else if (dir === "down") {
+      // Hair framing forehead + hood rim
+      ctx.beginPath();
+      ctx.arc(0, -56 - bob, 10, Math.PI * 0.92, Math.PI * 2.08);
+      ctx.fill();
+      // Expressive blinking eyes & warm rosy cheeks
+      ctx.fillStyle = "rgba(214, 112, 95, 0.35)";
+      ctx.beginPath();
+      ctx.arc(-5, -52 - bob, 2.1, 0, Math.PI * 2);
+      ctx.arc(5, -52 - bob, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#1b120c";
+      if (p.isBlinking) {
+        ctx.fillRect(-5, -54 - bob, 3, 1.2);
+        ctx.fillRect(2, -54 - bob, 3, 1.2);
+      } else {
+        ctx.beginPath();
+        ctx.arc(-3.5, -54 - bob, 1.5, 0, Math.PI * 2);
+        ctx.arc(3.5, -54 - bob, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Side profile hood/hair & single blinking eye
+      ctx.beginPath();
+      ctx.arc(-p.facing * 2, -56 - bob, 10, Math.PI * 0.85, Math.PI * 2.15);
+      ctx.fill();
+      ctx.fillStyle = "#1b120c";
+      if (p.isBlinking) {
+        ctx.fillRect(p.facing * 3, -54 - bob, 3, 1.2);
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.facing * 4.5, -54 - bob, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
 
-    // Eye
-    ctx.fillStyle = "#1b120c";
-    ctx.beginPath();
-    ctx.arc(p.facing * 4.5, -58 - bob, 1.7, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Warm small lantern or shuttle glow held at side
-    ctx.fillStyle = "rgba(243, 207, 122, 0.85)";
-    ctx.beginPath();
-    ctx.arc(p.facing * 13, -30 - bob, 3.5, 0, Math.PI * 2);
-    ctx.fill();
+    // Foreground arm & miniature wooden weaving shuttle
+    if (dir === "left" || dir === "right") {
+      const handX = p.facing * 7 + armSwing * 0.6;
+      const handY = -27 - bob;
+      ctx.fillStyle = "#3a6085";
+      ctx.fillRect(p.facing * 2 + armSwing * 0.4, -39 - bob, 5, 13);
+      ctx.fillStyle = "#ecd1b4";
+      ctx.beginPath();
+      ctx.arc(handX, handY, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      // Miniature wooden shuttle in hand
+      ctx.fillStyle = "#c89652";
+      ctx.beginPath();
+      ctx.ellipse(handX + p.facing * 4, handY, 5.5, 2.2, 0.2 * p.facing, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (dir === "down") {
+      ctx.fillStyle = "#3a6085";
+      ctx.fillRect(-12, -39 - bob + armSwing * 0.3, 4.5, 13);
+      ctx.fillRect(7.5, -39 - bob - armSwing * 0.3, 4.5, 13);
+      ctx.fillStyle = "#ecd1b4";
+      ctx.beginPath();
+      ctx.arc(-9.8, -25 - bob + armSwing * 0.3, 2.4, 0, Math.PI * 2);
+      ctx.arc(9.8, -25 - bob - armSwing * 0.3, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.restore();
   }
