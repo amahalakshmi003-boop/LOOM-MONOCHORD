@@ -327,7 +327,7 @@
     {
       id: "dye_vats",
       label: "Indigo Dye Vats",
-      rect: { x: 46, y: 230, w: 122, h: 122 },
+      rect: { x: 48, y: 256, w: 120, h: 96 },
       walkTo: { x: 146, y: 382 },
       interact(state, audio, helpers) {
         if (state.flags.shuttleDyed) {
@@ -348,7 +348,7 @@
     {
       id: "drafting_desk",
       label: "Drafting Desk & Codex",
-      rect: { x: 185, y: 245, w: 132, h: 105 },
+      rect: { x: 184, y: 272, w: 136, h: 78 },
       walkTo: { x: 250, y: 382 },
       interact(state, audio, helpers) {
         if (!state.flags.deskChecked) {
@@ -373,7 +373,7 @@
     {
       id: "spindle_rack",
       label: "Spindle Rack",
-      rect: { x: 345, y: 162, w: 102, h: 130 },
+      rect: { x: 350, y: 172, w: 92, h: 118 },
       walkTo: { x: 396, y: 342 },
       interact(state, audio, helpers) {
         if (!state.flags.spindleTaken) {
@@ -427,7 +427,7 @@
     {
       id: "wool_basket",
       label: "Cedar Wool Basket",
-      rect: { x: 676, y: 318, w: 88, h: 74 },
+      rect: { x: 682, y: 326, w: 74, h: 58 },
       walkTo: { x: 678, y: 406 },
       interact(state, audio, helpers) {
         if (!state.flags.saffronTaken) {
@@ -443,7 +443,7 @@
     {
       id: "resonance_chest",
       label: "Resonance Chest",
-      rect: { x: 774, y: 244, w: 120, h: 112 },
+      rect: { x: 778, y: 260, w: 112, h: 88 },
       walkTo: { x: 760, y: 378 },
       interact(state, audio, helpers) {
         if (state.flags.chestOpened) {
@@ -684,9 +684,16 @@
       }
     }
 
-    // Otherwise walk to clicked floor point
-    const clamped = clampToFloor(pos.x, pos.y);
-    state.player.target = { x: clamped.x, y: clamped.y, onArrive: null };
+    // Walk only when clicking inside the walkable loft floor (ignore accidental background clicks)
+    if (
+      pos.y >= FLOOR_BOUNDS.minY - 6 &&
+      pos.y <= FLOOR_BOUNDS.maxY + 12 &&
+      pos.x >= FLOOR_BOUNDS.minX - 24 &&
+      pos.x <= FLOOR_BOUNDS.maxX + 24
+    ) {
+      const clamped = clampToFloor(pos.x, pos.y);
+      state.player.target = { x: clamped.x, y: clamped.y, onArrive: null };
+    }
   }
 
   function nearestNotchForX(px, stringLeft, stringLen) {
@@ -734,7 +741,7 @@
         pluckLoomString(i);
         return;
       }
-      if (Math.abs(pos.y - sy) <= 24 && pos.x >= stringLeft - 24 && pos.x <= stringLeft + stringLen + 24) {
+      if (Math.abs(pos.y - sy) <= 22 && pos.x >= stringLeft - 14 && pos.x <= stringRight + 14) {
         state.loom.activeString = i;
         state.loom.draggingString = i;
         const clampedRatio = Math.max(1 / 3, Math.min(1.0, (pos.x - stringLeft) / stringLen));
@@ -747,13 +754,79 @@
     }
   }
 
-  canvas.addEventListener("mousemove", (e) => {
-    const pos = toCanvasCoords(e.clientX, e.clientY);
+  function updateCanvasCursor(pos) {
+    if (state.mode === "title" || state.mode === "epilogue" || state.showCodex) {
+      canvas.style.cursor = "pointer";
+      return;
+    }
+
+    if (state.mode === "loom") {
+      if (state.loom.weaving) {
+        canvas.style.cursor = "wait";
+        return;
+      }
+      if (state.loom.draggingString >= 0) {
+        canvas.style.cursor = "grabbing";
+        return;
+      }
+      const { board, stringLeft, stringRight, stringLen, stringYs } = getLoomGeometry();
+      const weaveBtn = { x: board.x + board.w / 2 - 115, y: board.y + board.h - 54, w: 230, h: 38 };
+      const closeBtn = { x: board.x + board.w - 118, y: board.y + 14, w: 100, h: 28 };
+      if (pointInRect(pos.x, pos.y, closeBtn) || (isLoomSolved() && pointInRect(pos.x, pos.y, weaveBtn))) {
+        canvas.style.cursor = "pointer";
+        return;
+      }
+      for (let i = 0; i < LOOM_STRINGS.length; i++) {
+        const sy = stringYs[i];
+        if (pointInRect(pos.x, pos.y, { x: board.x + 22, y: sy - 17, w: 126, h: 34 })) {
+          canvas.style.cursor = "pointer";
+          return;
+        }
+        const bridgeX = stringLeft + (state.loom.bridgeRatios ? state.loom.bridgeRatios[i] : 0.5) * stringLen;
+        if (Math.abs(pos.y - sy) <= 22 && Math.abs(pos.x - bridgeX) <= 18) {
+          canvas.style.cursor = "grab";
+          return;
+        }
+        if (Math.abs(pos.y - sy) <= 22 && pos.x >= stringLeft - 14 && pos.x <= stringRight + 14) {
+          canvas.style.cursor = "pointer";
+          return;
+        }
+      }
+      canvas.style.cursor = "default";
+      return;
+    }
+
+    if (state.hoveredHotspot) {
+      canvas.style.cursor = "pointer";
+      return;
+    }
+    if (pos.y >= 468) {
+      for (let i = 0; i < state.inventory.length; i++) {
+        if (pointInRect(pos.x, pos.y, { x: 24 + i * 56, y: 478, w: 48, h: 48 })) {
+          canvas.style.cursor = "pointer";
+          return;
+        }
+      }
+    }
+    canvas.style.cursor = "default";
+  }
+
+  function handlePointerMove(clientX, clientY) {
+    const pos = toCanvasCoords(clientX, clientY);
     pointer.x = pos.x;
     pointer.y = pos.y;
 
+    const insideCanvas = pos.x >= 0 && pos.x <= CANVAS_W && pos.y >= 0 && pos.y <= CANVAS_H;
+    if (!insideCanvas && state.loom.draggingString < 0) {
+      state.hoveredHotspot = null;
+      state.loom.hoverString = -1;
+      state.loom.hoverNotch = -1;
+      return;
+    }
+
     if (state.mode === "loom" && !state.loom.weaving) {
-      const { stringLeft, stringLen, stringYs } = getLoomGeometry();
+      state.hoveredHotspot = null;
+      const { stringLeft, stringRight, stringLen, stringYs } = getLoomGeometry();
       if (state.loom.draggingString >= 0) {
         const idx = state.loom.draggingString;
         const clampedRatio = Math.max(1 / 3, Math.min(1.0, (pos.x - stringLeft) / stringLen));
@@ -765,6 +838,7 @@
         }
         state.loom.hoverString = idx;
         state.loom.hoverNotch = bestNotch;
+        updateCanvasCursor(pos);
         return;
       }
 
@@ -772,12 +846,13 @@
       state.loom.hoverNotch = -1;
       for (let i = 0; i < LOOM_STRINGS.length; i++) {
         const sy = stringYs[i];
-        if (Math.abs(pos.y - sy) <= 24 && pos.x >= stringLeft - 24 && pos.x <= stringLeft + stringLen + 24) {
+        if (Math.abs(pos.y - sy) <= 22 && pos.x >= stringLeft - 14 && pos.x <= stringRight + 14) {
           state.loom.hoverString = i;
           state.loom.hoverNotch = nearestNotchForX(pos.x, stringLeft, stringLen);
           break;
         }
       }
+      updateCanvasCursor(pos);
       return;
     }
 
@@ -792,21 +867,35 @@
     } else {
       state.hoveredHotspot = null;
     }
+    updateCanvasCursor(pos);
+  }
+
+  window.addEventListener("pointermove", (e) => {
+    handlePointerMove(e.clientX, e.clientY);
   });
 
-  canvas.addEventListener("mousedown", (e) => {
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
     pointer.down = true;
     canvas.focus();
     const pos = toCanvasCoords(e.clientX, e.clientY);
+    pointer.x = pos.x;
+    pointer.y = pos.y;
     handleCanvasClick(pos);
+    updateCanvasCursor(pos);
   });
 
-  window.addEventListener("mouseup", () => {
+  function stopDragging() {
     pointer.down = false;
     if (state.loom && state.loom.draggingString >= 0) {
       state.loom.draggingString = -1;
+      updateCanvasCursor(pointer);
     }
-  });
+  }
+
+  window.addEventListener("pointerup", stopDragging);
+  window.addEventListener("pointercancel", stopDragging);
 
   window.addEventListener("keydown", (e) => {
     const key = e.key.toLowerCase();
@@ -896,6 +985,7 @@
     for (const k of Object.keys(keys)) {
       keys[k] = false;
     }
+    stopDragging();
   });
 
   btnJournal.addEventListener("click", () => {
