@@ -256,8 +256,12 @@
       loom: {
         // Initial dissonant/slack positions
         notches: [3, 4, 3, 2],
+        bridgeRatios: [5 / 6, 1.0, 5 / 6, 0.75],
         vibrations: [0, 0, 0, 0],
         activeString: 0,
+        draggingString: -1,
+        hoverString: -1,
+        hoverNotch: -1,
         weaving: false,
         weaveProgress: 0,
         weavePassTimer: 0,
@@ -662,12 +666,27 @@
     state.player.target = { x: clamped.x, y: clamped.y, onArrive: null };
   }
 
+  function nearestNotchForX(px, stringLeft, stringLen) {
+    let bestNotch = 0;
+    let bestDist = Infinity;
+    MONOCHORD_NOTCHES.forEach((n, nIdx) => {
+      const nx = stringLeft + n.ratio * stringLen;
+      const d = Math.abs(px - nx);
+      if (d < bestDist) {
+        bestDist = d;
+        bestNotch = nIdx;
+      }
+    });
+    return bestNotch;
+  }
+
   function handleLoomClick(pos) {
     if (state.loom.weaving) return;
     const { board, stringLeft, stringLen, stringYs } = getLoomGeometry();
 
     // Close / Return to Loft button
     if (pointInRect(pos.x, pos.y, { x: board.x + board.w - 118, y: board.y + 14, w: 100, h: 28 })) {
+      state.loom.draggingString = -1;
       state.mode = "loft";
       return;
     }
@@ -684,28 +703,20 @@
       return;
     }
 
-    // Click on string notch or pluck button
+    // Click on string track (grab & slide movable bridge) or left pluck button
     for (let i = 0; i < LOOM_STRINGS.length; i++) {
       const sy = stringYs[i];
-      // Pluck button on left
-      if (pointInRect(pos.x, pos.y, { x: board.x + 22, y: sy - 16, w: 128, h: 32 })) {
+      if (pointInRect(pos.x, pos.y, { x: board.x + 22, y: sy - 16, w: 136, h: 32 })) {
         state.loom.activeString = i;
         pluckLoomString(i);
         return;
       }
-      // String notch zone
-      if (Math.abs(pos.y - sy) <= 22 && pos.x >= stringLeft - 24 && pos.x <= stringLeft + stringLen + 24) {
+      if (Math.abs(pos.y - sy) <= 24 && pos.x >= stringLeft - 24 && pos.x <= stringLeft + stringLen + 24) {
         state.loom.activeString = i;
-        let bestNotch = 0;
-        let bestDist = Infinity;
-        MONOCHORD_NOTCHES.forEach((n, nIdx) => {
-          const nx = stringLeft + n.ratio * stringLen;
-          const d = Math.abs(pos.x - nx);
-          if (d < bestDist) {
-            bestDist = d;
-            bestNotch = nIdx;
-          }
-        });
+        state.loom.draggingString = i;
+        const clampedRatio = Math.max(0.5, Math.min(1.0, (pos.x - stringLeft) / stringLen));
+        state.loom.bridgeRatios[i] = clampedRatio;
+        const bestNotch = nearestNotchForX(pos.x, stringLeft, stringLen);
         state.loom.notches[i] = bestNotch;
         pluckLoomString(i);
         return;
@@ -717,6 +728,36 @@
     const pos = toCanvasCoords(e.clientX, e.clientY);
     pointer.x = pos.x;
     pointer.y = pos.y;
+
+    if (state.mode === "loom" && !state.loom.weaving) {
+      const { stringLeft, stringLen, stringYs } = getLoomGeometry();
+      if (state.loom.draggingString >= 0) {
+        const idx = state.loom.draggingString;
+        const clampedRatio = Math.max(0.5, Math.min(1.0, (pos.x - stringLeft) / stringLen));
+        state.loom.bridgeRatios[idx] = clampedRatio;
+        const bestNotch = nearestNotchForX(pos.x, stringLeft, stringLen);
+        if (bestNotch !== state.loom.notches[idx]) {
+          state.loom.notches[idx] = bestNotch;
+          pluckLoomString(idx);
+        }
+        state.loom.hoverString = idx;
+        state.loom.hoverNotch = bestNotch;
+        return;
+      }
+
+      state.loom.hoverString = -1;
+      state.loom.hoverNotch = -1;
+      for (let i = 0; i < LOOM_STRINGS.length; i++) {
+        const sy = stringYs[i];
+        if (Math.abs(pos.y - sy) <= 24 && pos.x >= stringLeft - 24 && pos.x <= stringLeft + stringLen + 24) {
+          state.loom.hoverString = i;
+          state.loom.hoverNotch = nearestNotchForX(pos.x, stringLeft, stringLen);
+          break;
+        }
+      }
+      return;
+    }
+
     if (state.mode === "loft" && !state.showCodex) {
       state.hoveredHotspot = null;
       for (let i = HOTSPOTS.length - 1; i >= 0; i--) {
@@ -739,6 +780,9 @@
 
   window.addEventListener("mouseup", () => {
     pointer.down = false;
+    if (state.loom && state.loom.draggingString >= 0) {
+      state.loom.draggingString = -1;
+    }
   });
 
   window.addEventListener("keydown", (e) => {
@@ -904,10 +948,15 @@
       }
     }
 
-    // Loom string vibration decay & weaving sequence
+    // Loom string vibration decay, smooth bridge sliding & weaving sequence
     if (state.mode === "loom") {
+      const bridgeBlend = 1 - Math.exp(-18 * dt);
       for (let i = 0; i < 4; i++) {
         state.loom.vibrations[i] = Math.max(0, state.loom.vibrations[i] - dt * 1.1);
+        if (state.loom.draggingString !== i) {
+          const targetRatio = MONOCHORD_NOTCHES[state.loom.notches[i]].ratio;
+          state.loom.bridgeRatios[i] += (targetRatio - state.loom.bridgeRatios[i]) * bridgeBlend;
+        }
       }
       if (state.loom.weaving) {
         state.loom.weaveProgress += dt * 0.28;
