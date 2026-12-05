@@ -219,8 +219,14 @@
 
   function createInitialState() {
     return {
-      mode: "title", // 'title' | 'loft' | 'loom' | 'epilogue'
+      mode: "title", // 'title' | 'loft' | 'loom' | 'epilogue' | 'gameover'
       time: 0,
+      elapsedTime: 0,
+      paused: false,
+      lives: 3,
+      maxLives: 3,
+      score: 0,
+      scoredStrings: [false, false, false, false],
       showCodex: false,
       selectedItem: null,
       inventory: [],
@@ -338,6 +344,7 @@
           helpers.removeItem("raw_shuttle");
           helpers.addItem("indigo_shuttle");
           state.flags.shuttleDyed = true;
+          state.score += 150;
           audio.playPickup();
           helpers.say("Indigo Dye Vat", "You dip the linen shuttle into the simmering woad bath. It emerges stained deep celestial indigo!");
         } else {
@@ -354,6 +361,7 @@
         if (!state.flags.deskChecked) {
           state.flags.deskChecked = true;
           state.flags.codexRead = true;
+          state.score += 100;
           helpers.addItem("tuning_fork");
           audio.playPickup();
           helpers.say(
@@ -378,6 +386,7 @@
       interact(state, audio, helpers) {
         if (!state.flags.spindleTaken) {
           state.flags.spindleTaken = true;
+          state.score += 100;
           helpers.addItem("raw_shuttle");
           audio.playPickup();
           helpers.say("Spindle Rack", "You take an unbleached Linen Shuttle from the carved pegboard. It needs indigo dye before weaving.");
@@ -404,6 +413,7 @@
         if (hasIndigo && hasSaffron && hasBridge) {
           if (!state.flags.loomStrung) {
             state.flags.loomStrung = true;
+            state.score += 100;
             helpers.removeItem("indigo_shuttle");
             helpers.removeItem("saffron_yarn");
             helpers.removeItem("brass_bridge");
@@ -432,6 +442,7 @@
       interact(state, audio, helpers) {
         if (!state.flags.saffronTaken) {
           state.flags.saffronTaken = true;
+          state.score += 100;
           helpers.addItem("saffron_yarn");
           audio.playPickup();
           helpers.say("Cedar Basket", "Beneath folded linen swatches, you uncover a bright Saffron Skein!");
@@ -452,6 +463,7 @@
         }
         if (helpers.hasItem("tuning_fork")) {
           state.flags.chestOpened = true;
+          state.score += 200;
           helpers.addItem("brass_bridge");
           audio.playLatchOpen();
           helpers.say(
@@ -476,7 +488,20 @@
   const ctx = canvas.getContext("2d");
   const btnJournal = document.getElementById("btnJournal");
   const btnAudio = document.getElementById("btnAudio");
+  const btnPause = document.getElementById("btnPause");
   const btnReset = document.getElementById("btnReset");
+
+  const hudEls = {
+    level: document.getElementById("hudLevel"),
+    objective: document.getElementById("hudObjective"),
+    ratio: document.getElementById("hudRatio"),
+    progressBar: document.getElementById("hudProgressBar"),
+    progressText: document.getElementById("hudProgressText"),
+    timer: document.getElementById("hudTimer"),
+    lives: document.getElementById("hudLives"),
+    score: document.getElementById("hudScore"),
+  };
+  let lastHudSnapshot = "";
 
   const audio = new AudioEngine();
   let state = createInitialState();
@@ -509,6 +534,111 @@
     state = createInitialState();
     state.mode = "loft";
     btnJournal.textContent = "Codex";
+    syncHUD();
+  }
+
+  function togglePause() {
+    if (state.mode === "title" || state.mode === "epilogue" || state.mode === "gameover") return;
+    state.paused = !state.paused;
+    if (state.paused) {
+      state.loom.draggingString = -1;
+      for (const k of Object.keys(keys)) keys[k] = false;
+    }
+    syncHUD();
+  }
+
+  function formatTimer(seconds) {
+    const total = Math.max(0, Math.floor(seconds));
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
+  function computeHudData() {
+    let level = "1 · Loft";
+    if (state.flags.tapestryCompleted || state.mode === "epilogue") {
+      level = "3 · Mastery";
+    } else if (state.mode === "loom" || state.flags.loomStrung) {
+      level = "2 · Monochord";
+    }
+
+    let objective = "Inspect the Drafting Desk";
+    let targetRatio = "3:4 · 2:3 · 1:2 · 1:3";
+
+    if (state.mode === "gameover") {
+      objective = "Tapestry unraveled — Restart";
+    } else if (state.mode === "epilogue" || state.flags.tapestryCompleted) {
+      objective = "Tapestry G1278 Woven!";
+      targetRatio = "All Tuned";
+    } else if (state.mode === "title") {
+      objective = "Enter the Weaving Loft";
+    } else if (state.mode === "loom") {
+      if (state.loom.weaving) {
+        objective = "Weaving Celestial Tapestry...";
+        targetRatio = "All Tuned";
+      } else if (isLoomSolved()) {
+        objective = "Click Weave Tapestry [Enter]";
+        targetRatio = "All Tuned (4/4)";
+      } else {
+        const s = LOOM_STRINGS[state.loom.activeString];
+        objective = `Tune ${s.name} to ${s.targetLabel}`;
+        targetRatio = `${s.targetLabel} (Active)`;
+      }
+    } else {
+      if (!state.flags.deskChecked) {
+        objective = "Inspect Drafting Desk (Fork)";
+      } else if (!state.flags.spindleTaken) {
+        objective = "Take Linen Shuttle (Spindle)";
+      } else if (!state.flags.shuttleDyed) {
+        objective = "Dye Shuttle at Indigo Vat";
+      } else if (!state.flags.saffronTaken) {
+        objective = "Find Saffron in Wool Basket";
+      } else if (!state.flags.chestOpened) {
+        objective = "Open Chest with Tuning Fork";
+      } else {
+        objective = "Tune the Great Loom Monochord";
+      }
+    }
+
+    const tunedCount = LOOM_STRINGS.filter((_, idx) => evaluateBridgeDivision(idx).isMatch).length;
+    const stepsDone =
+      (state.flags.deskChecked ? 1 : 0) +
+      (state.flags.spindleTaken ? 1 : 0) +
+      (state.flags.shuttleDyed ? 1 : 0) +
+      (state.flags.saffronTaken ? 1 : 0) +
+      (state.flags.chestOpened ? 1 : 0) +
+      (state.flags.loomStrung ? 1 : 0) +
+      (state.flags.tapestryCompleted ? 4 : Math.min(3, tunedCount));
+    const progressPct = state.flags.tapestryCompleted ? 100 : Math.min(95, Math.round((stepsDone / 10) * 100));
+
+    return { level, objective, targetRatio, progressPct };
+  }
+
+  function syncHUD() {
+    if (!hudEls.level) return;
+    const data = computeHudData();
+    const timerStr = formatTimer(state.elapsedTime);
+    const hearts = Array.from({ length: state.maxLives }, (_, i) => (i < state.lives ? "\u2665" : "\u2661")).join(" ");
+    const snapshot = `${data.level}|${data.objective}|${data.targetRatio}|${data.progressPct}|${timerStr}|${state.lives}|${state.score}|${state.paused}|${state.mode}`;
+    if (snapshot === lastHudSnapshot) return;
+    lastHudSnapshot = snapshot;
+
+    hudEls.level.textContent = data.level;
+    hudEls.objective.textContent = data.objective;
+    hudEls.ratio.textContent = data.targetRatio;
+    hudEls.progressBar.style.width = `${data.progressPct}%`;
+    hudEls.progressText.textContent = `${data.progressPct}%`;
+    hudEls.timer.textContent = timerStr;
+    hudEls.lives.textContent = hearts;
+    hudEls.lives.classList.toggle("is-low", state.lives <= 1 && state.lives > 0);
+    hudEls.lives.setAttribute("aria-label", `${state.lives} of ${state.maxLives} lives remaining`);
+    hudEls.score.textContent = String(state.score);
+
+    if (btnPause) {
+      btnPause.textContent = state.paused ? "Resume" : "Pause";
+      btnPause.classList.toggle("is-paused", state.paused);
+      btnPause.disabled = state.mode === "title" || state.mode === "epilogue" || state.mode === "gameover";
+    }
   }
 
   // ------------------------------------------------------------------------
@@ -605,10 +735,34 @@
     };
   }
 
+  function awardStringScore(idx) {
+    if (!state.scoredStrings[idx] && evaluateBridgeDivision(idx).isMatch) {
+      state.scoredStrings[idx] = true;
+      state.score += 150;
+    }
+  }
+
+  function penalizeOutOfTuneWeave() {
+    state.lives = Math.max(0, state.lives - 1);
+    state.score = Math.max(0, state.score - 50);
+    audio.playPluck(138.59, 0.55, 0.2);
+    if (state.lives <= 0) {
+      state.loom.draggingString = -1;
+      state.mode = "gameover";
+      helpers.say("Dissonance Shatter", "The warp threads snapped under discordant tension. Press Restart to try again.");
+    } else {
+      helpers.say(
+        "Dissonant Weave (-1 Life)",
+        `Red bridges are still out of tune! ${state.lives} ${state.lives === 1 ? "life" : "lives"} remaining. Align all 4 bridges to green.`
+      );
+    }
+  }
+
   function pluckLoomString(idx) {
     const evalResult = evaluateBridgeDivision(idx);
     state.loom.vibrations[idx] = 1.0;
     audio.playPluck(evalResult.exactFreq, 1.5, 0.22);
+    awardStringScore(idx);
   }
 
   function isLoomSolved() {
@@ -632,6 +786,25 @@
     if (state.mode === "title") {
       state.mode = "loft";
       audio.playPluck(220, 1.2, 0.16);
+      return;
+    }
+
+    if (state.paused) {
+      // Resume or Restart buttons inside Pause modal
+      if (pointInRect(pos.x, pos.y, { x: 315, y: 294, w: 155, h: 42 })) {
+        togglePause();
+      } else if (pointInRect(pos.x, pos.y, { x: 490, y: 294, w: 155, h: 42 })) {
+        resetGame();
+        audio.playPluck(330, 0.8, 0.15);
+      }
+      return;
+    }
+
+    if (state.mode === "gameover") {
+      if (pointInRect(pos.x, pos.y, { x: 382, y: 316, w: 196, h: 44 })) {
+        resetGame();
+        audio.playPluck(330, 0.8, 0.15);
+      }
       return;
     }
 
@@ -727,8 +900,7 @@
       if (isLoomSolved()) {
         startWeaving();
       } else {
-        audio.playPluck(155, 0.4, 0.14);
-        helpers.say("Loom Monochord", "The chord is still out of tune. Align every red bridge to its target ratio (3:4, 2:3, 1:2, 1:3).");
+        penalizeOutOfTuneWeave();
       }
       return;
     }
@@ -755,7 +927,7 @@
   }
 
   function updateCanvasCursor(pos) {
-    if (state.mode === "title" || state.mode === "epilogue" || state.showCodex) {
+    if (state.mode === "title" || state.mode === "epilogue" || state.mode === "gameover" || state.showCodex || state.paused) {
       canvas.style.cursor = "pointer";
       return;
     }
@@ -817,6 +989,14 @@
     pointer.y = pos.y;
 
     const insideCanvas = pos.x >= 0 && pos.x <= CANVAS_W && pos.y >= 0 && pos.y <= CANVAS_H;
+    if (state.paused || state.mode === "gameover") {
+      state.hoveredHotspot = null;
+      state.loom.hoverString = -1;
+      state.loom.hoverNotch = -1;
+      updateCanvasCursor(pos);
+      return;
+    }
+
     if (!insideCanvas && state.loom.draggingString < 0) {
       state.hoveredHotspot = null;
       state.loom.hoverString = -1;
@@ -921,6 +1101,26 @@
       return;
     }
 
+    if (key === "p") {
+      togglePause();
+      return;
+    }
+
+    if (state.mode === "gameover") {
+      if (key === "enter" || key === " " || key === "r") {
+        resetGame();
+        audio.playPluck(330, 0.8, 0.15);
+      }
+      return;
+    }
+
+    if (state.paused) {
+      if (key === "escape" || key === "enter" || key === " ") {
+        togglePause();
+      }
+      return;
+    }
+
     if (key === "j" && state.mode !== "epilogue") {
       state.showCodex = !state.showCodex;
       return;
@@ -950,8 +1150,12 @@
         pluckLoomString(s);
       } else if (key === " " || key === "e") {
         pluckLoomString(state.loom.activeString);
-      } else if (key === "enter" && isLoomSolved()) {
-        startWeaving();
+      } else if (key === "enter") {
+        if (isLoomSolved()) {
+          startWeaving();
+        } else {
+          penalizeOutOfTuneWeave();
+        }
       } else if (["1", "2", "3", "4"].includes(key)) {
         const idx = Number(key) - 1;
         state.loom.activeString = idx;
@@ -989,6 +1193,7 @@
   });
 
   btnJournal.addEventListener("click", () => {
+    if (state.paused || state.mode === "gameover") return;
     if (state.mode === "title") state.mode = "loft";
     state.showCodex = !state.showCodex;
     canvas.focus();
@@ -997,6 +1202,11 @@
   btnAudio.addEventListener("click", () => {
     const on = audio.toggle();
     btnAudio.textContent = on ? "Sound: On" : "Sound: Off";
+    canvas.focus();
+  });
+
+  btnPause.addEventListener("click", () => {
+    togglePause();
     canvas.focus();
   });
 
@@ -1028,7 +1238,12 @@
   }
 
   function update(dt) {
+    if (state.paused || state.mode === "gameover") return;
+
     state.time += dt;
+    if (state.mode === "loft" || state.mode === "loom") {
+      state.elapsedTime += dt;
+    }
 
     // Dialogue decay
     if (state.dialogue && state.dialogue.timer > 0) {
@@ -1083,11 +1298,14 @@
         if (state.loom.weaveProgress >= 1) {
           state.loom.weaving = false;
           state.flags.tapestryCompleted = true;
+          const timeBonus = Math.max(0, 300 - Math.floor(state.elapsedTime));
+          const lifeBonus = state.lives * 150;
+          state.score += 500 + lifeBonus + timeBonus;
           state.mode = "epilogue";
           audio.playHarmonicFinale();
           helpers.say(
             "G1278 Complete",
-            "The Astral Monochord Tapestry is woven — its four harmonic threads resound across the loft."
+            `Tapestry woven! Final Score: ${state.score} (includes +${lifeBonus} life & +${timeBonus} time bonus).`
           );
         }
       }
@@ -1217,7 +1435,11 @@
     drawSunbeamsAndDust();
     drawBottomHUD();
 
-    if (state.mode === "loom") {
+    if (state.paused) {
+      drawPauseOverlay();
+    } else if (state.mode === "gameover") {
+      drawGameOverOverlay();
+    } else if (state.mode === "loom") {
       drawLoomOverlay();
     } else if (state.showCodex) {
       drawCodexModal();
@@ -1226,6 +1448,8 @@
     } else if (state.mode === "epilogue") {
       drawEpilogueOverlay();
     }
+
+    syncHUD();
   }
 
   function drawLoftEnvironment() {
@@ -2891,9 +3115,96 @@
     ctx.fillText("Admire Loft", 567, 382);
   }
 
+  function drawPauseOverlay() {
+    ctx.fillStyle = "rgba(10, 7, 5, 0.78)";
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    const cx = CANVAS_W / 2;
+    ctx.fillStyle = "rgba(28, 20, 14, 0.96)";
+    ctx.fillRect(cx - 220, 146, 440, 218);
+    ctx.strokeStyle = PALETTE.brassBright;
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(cx - 220, 146, 440, 218);
+
+    ctx.fillStyle = PALETTE.brassBright;
+    ctx.font = "bold 28px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.fillText("GAME PAUSED", cx, 198);
+
+    const hud = computeHudData();
+    ctx.fillStyle = PALETTE.parchment;
+    ctx.font = "14px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(`Objective: ${hud.objective}`, cx, 234);
+    ctx.fillStyle = "#b9a98e";
+    ctx.font = "13px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(`Time: ${formatTimer(state.elapsedTime)}  ·  Score: ${state.score}  ·  Progress: ${hud.progressPct}%`, cx, 262);
+
+    ctx.fillStyle = "#2b4d34";
+    ctx.fillRect(315, 294, 155, 42);
+    ctx.strokeStyle = "#6ee794";
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(315, 294, 155, 42);
+
+    ctx.fillStyle = "#3b2a1c";
+    ctx.fillRect(490, 294, 155, 42);
+    ctx.strokeStyle = PALETTE.brass;
+    ctx.strokeRect(490, 294, 155, 42);
+
+    ctx.fillStyle = PALETTE.parchment;
+    ctx.font = "bold 14px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("Resume [P]", 392, 320);
+    ctx.fillText("Restart", 567, 320);
+  }
+
+  function drawGameOverOverlay() {
+    ctx.fillStyle = "rgba(18, 8, 8, 0.82)";
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    const cx = CANVAS_W / 2;
+    ctx.fillStyle = "rgba(34, 18, 16, 0.96)";
+    ctx.fillRect(cx - 235, 134, 470, 252);
+    ctx.strokeStyle = "#e05a52";
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(cx - 235, 134, 470, 252);
+
+    ctx.fillStyle = "#ff8c85";
+    ctx.font = "bold 13px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("OUT OF LIVES", cx, 168);
+
+    ctx.fillStyle = "#ffd6d3";
+    ctx.font = "bold 26px Georgia, serif";
+    ctx.fillText("Dissonance Shatter", cx, 204);
+
+    ctx.fillStyle = PALETTE.parchment;
+    ctx.font = "14px 'Segoe UI', system-ui, sans-serif";
+    drawWrappedText(
+      "Too many out-of-tune weaves snapped the harmonic warp. Align every bridge to green before weaving!",
+      cx - 190,
+      238,
+      380,
+      21
+    );
+
+    ctx.fillStyle = "#f3cf7a";
+    ctx.font = "bold 14px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(`Final Score: ${state.score}  ·  Time: ${formatTimer(state.elapsedTime)}`, cx, 296);
+
+    ctx.fillStyle = "#4b2422";
+    ctx.fillRect(382, 316, 196, 44);
+    ctx.strokeStyle = "#ff8c85";
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(382, 316, 196, 44);
+
+    ctx.fillStyle = "#fff1f0";
+    ctx.font = "bold 15px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("Restart Adventure [R]", cx, 343);
+  }
+
   // ------------------------------------------------------------------------
   // 11. Main Game Loop
   // ------------------------------------------------------------------------
+  syncHUD();
   let lastTime = performance.now();
 
   function frame(now) {

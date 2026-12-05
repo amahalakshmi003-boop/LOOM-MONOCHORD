@@ -9,18 +9,70 @@
 <body>
   <main class="stage" aria-label="G1278: Loom Monochord game viewport">
     <div class="frame-bezel">
+      <!-- Top Game HUD -->
+      <header class="game-hud" aria-label="Game status HUD">
+        <div class="hud-group hud-stats">
+          <div class="hud-card">
+            <span class="hud-label">Level</span>
+            <span id="hudLevel" class="hud-value">1 · Loft</span>
+          </div>
+
+          <div class="hud-card hud-card-wide">
+            <span class="hud-label">Objective</span>
+            <span id="hudObjective" class="hud-value">Inspect the Drafting Desk</span>
+          </div>
+
+          <div class="hud-card">
+            <span class="hud-label">Target Ratio</span>
+            <span id="hudRatio" class="hud-value hud-ratio">3:4 · 2:3 · 1:2 · 1:3</span>
+          </div>
+        </div>
+
+        <div class="hud-group hud-metrics">
+          <div class="hud-card">
+            <span class="hud-label">Progress</span>
+            <div class="progress-wrap">
+              <div class="progress-track" aria-hidden="true">
+                <div id="hudProgressBar" class="progress-fill"></div>
+              </div>
+              <span id="hudProgressText" class="hud-value hud-num">0%</span>
+            </div>
+          </div>
+
+          <div class="hud-card">
+            <span class="hud-label">Timer</span>
+            <span id="hudTimer" class="hud-value hud-num">00:00</span>
+          </div>
+
+          <div class="hud-card">
+            <span class="hud-label">Lives</span>
+            <span id="hudLives" class="hud-value hud-lives" aria-label="3 lives remaining">&#9829; &#9829; &#9829;</span>
+          </div>
+
+          <div class="hud-card">
+            <span class="hud-label">Score</span>
+            <span id="hudScore" class="hud-value hud-num">0</span>
+          </div>
+
+          <div class="hud-controls">
+            <button id="btnPause" type="button" title="Pause / Resume (P)">Pause</button>
+            <button id="btnReset" type="button" title="Restart Game">Restart</button>
+          </div>
+        </div>
+      </header>
+
       <canvas id="gameCanvas" width="960" height="540" tabindex="0">
         Your browser does not support HTML5 Canvas.
       </canvas>
-      <div class="hud-bar" aria-label="Game controls">
+
+      <div class="hud-bar" aria-label="Secondary game controls">
         <span class="game-badge">G1278: LOOM MONOCHORD</span>
         <span class="controls-hint">
-          Move: WASD / Arrows or Click &middot; Interact: E / Space / Click &middot; Journal: J
+          Move: WASD / Arrows or Click &middot; Interact: E / Space / Click &middot; Drag Bridges &middot; Pause: P &middot; Codex: J
         </span>
         <div class="hud-actions">
           <button id="btnJournal" type="button" title="Toggle Weaver's Codex (J)">Codex</button>
           <button id="btnAudio" type="button" title="Toggle Acoustic Audio (M)">Sound: On</button>
-          <button id="btnReset" type="button" title="Restart Adventure">Restart</button>
         </div>
       </div>
     </div>
