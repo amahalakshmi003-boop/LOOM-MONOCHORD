@@ -286,7 +286,28 @@
         alpha: 0.08 + Math.random() * 0.16,
       });
     }
-    return { dust, steam };
+    const sparks = [];
+    const sparkColors = ["#e8786e", "#f3c15a", "#78aff5", "#fff0a8"];
+    for (let i = 0; i < 18; i++) {
+      sparks.push({
+        x: 505 + Math.random() * 122,
+        y: 135 + Math.random() * 185,
+        r: 1.2 + Math.random() * 1.8,
+        speedY: -9 - Math.random() * 10,
+        phase: Math.random() * Math.PI * 2,
+        color: sparkColors[i % sparkColors.length],
+      });
+    }
+    const stars = [];
+    for (let i = 0; i < 18; i++) {
+      stars.push({
+        rx: Math.random(),
+        ry: Math.random(),
+        r: 0.8 + Math.random() * 1.2,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+    return { dust, steam, sparks, stars };
   }
 
   // ------------------------------------------------------------------------
@@ -850,6 +871,14 @@
         s.x = 78 + Math.random() * 68;
       }
     }
+    for (const sp of state.particles.sparks) {
+      sp.y += sp.speedY * dt;
+      sp.x += Math.sin(state.time * 1.6 + sp.phase) * 5 * dt;
+      if (sp.y < 126) {
+        sp.y = 315;
+        sp.x = 505 + Math.random() * 122;
+      }
+    }
 
     // Loom string vibration decay & weaving sequence
     if (state.mode === "loom") {
@@ -977,33 +1006,52 @@
   function drawLoftEnvironment() {
     // 1. Back wall plaster & warm timber gradient
     const wallGrad = ctx.createLinearGradient(0, 0, 0, 340);
-    wallGrad.addColorStop(0, "#1c130d");
-    wallGrad.addColorStop(0.55, "#2f2117");
-    wallGrad.addColorStop(1, "#3b291c");
+    wallGrad.addColorStop(0, "#170f0a");
+    wallGrad.addColorStop(0.5, "#2b1d14");
+    wallGrad.addColorStop(1, "#38261a");
     ctx.fillStyle = wallGrad;
     ctx.fillRect(0, 0, CANVAS_W, 336);
 
-    // Subtle plaster texture panels between timber studs
-    ctx.fillStyle = "#3a2a1e";
-    for (let x = 44; x < CANVAS_W - 44; x += 145) {
-      ctx.fillRect(x, 65, 118, 260);
-      ctx.strokeStyle = "#261910";
+    // Plaster bays framed by timber posts
+    for (let x = 36; x < CANVAS_W - 36; x += 148) {
+      ctx.fillStyle = "#3a291d";
+      ctx.fillRect(x, 76, 126, 250);
+      ctx.strokeStyle = "#22150d";
       ctx.lineWidth = 2;
-      ctx.strokeRect(x, 65, 118, 260);
+      ctx.strokeRect(x, 76, 126, 250);
     }
 
-    // 2. Arched Clerestory Window (twilight blue-gold sky)
-    drawClerestoryWindow(192, 42, 118, 170);
+    // Timber wainscoting along lower back wall (grounds furniture cleanly)
+    ctx.fillStyle = "#271a11";
+    ctx.fillRect(0, 254, CANVAS_W, 74);
+    ctx.fillStyle = "#4d3423";
+    ctx.fillRect(0, 250, CANVAS_W, 6);
+    ctx.strokeStyle = "#1a100a";
+    ctx.lineWidth = 1.5;
+    for (let px = 18; px < CANVAS_W; px += 48) {
+      ctx.strokeRect(px, 262, 36, 56);
+    }
 
-    // 3. Perspective Plank Loft Floor
+    // 2. Wall Textile Tapestry (left bay) & Starry Archways
+    drawWallTapestry(48, 86, 108, 124);
+    drawClerestoryWindow(192, 54, 116, 162);
+    drawBalconyArch(774, 88, 114, 138);
+
+    // 3. Perspective Plank Loft Floor (kept clear and readable)
     const floorGrad = ctx.createLinearGradient(0, 326, 0, 470);
-    floorGrad.addColorStop(0, "#46301f");
-    floorGrad.addColorStop(1, "#2a1b11");
+    floorGrad.addColorStop(0, "#4a3220");
+    floorGrad.addColorStop(1, "#291a10");
     ctx.fillStyle = floorGrad;
     ctx.fillRect(0, 326, CANVAS_W, 144);
 
-    // Floorboards perspective lines
-    ctx.strokeStyle = "rgba(18, 10, 6, 0.52)";
+    // Subtle alternating plank warmth
+    ctx.fillStyle = "rgba(255, 220, 175, 0.03)";
+    for (let row = 0; row < 5; row += 2) {
+      ctx.fillRect(0, 326 + row * 28, CANVAS_W, 28);
+    }
+
+    // Floorboards perspective seams
+    ctx.strokeStyle = "rgba(18, 10, 6, 0.48)";
     ctx.lineWidth = 1.5;
     for (let i = 0; i <= 12; i++) {
       const topX = 40 + i * 74;
@@ -1013,43 +1061,100 @@
       ctx.lineTo(botX, 468);
       ctx.stroke();
     }
-    // Horizontal plank seams
-    for (let y = 352; y < 465; y += 28) {
+    for (let y = 354; y < 465; y += 28) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(CANVAS_W, y);
       ctx.stroke();
     }
 
-    // Woven runner rug in the center of the loft
-    drawFloorRug(320, 370, 315, 76);
+    // Ornate woven textile runner rug in the center of the floor
+    drawFloorRug(312, 370, 336, 76);
 
-    // 4. Timber Rafters & Sloped Ceiling Beams
-    ctx.fillStyle = "#19110b";
+    // Subtle floor destination ring when walking to a clicked point
+    if (state.mode === "loft" && state.player.target) {
+      const t = state.player.target;
+      const pulse = 0.65 + Math.sin(state.time * 7) * 0.25;
+      ctx.save();
+      ctx.strokeStyle = `rgba(243, 207, 122, ${pulse})`;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(t.x, t.y + 2, 14, 6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. Secondary Wooden Background Loom (adds layered workshop craft)
+    drawSecondaryLoom(666, 152, 82, 158);
+
+    // 5. Elevated Wooden Loft Bridge, Rafters & Hanging Colorful Threads
+    drawWoodenLoftBridge();
+    drawHangingSkeins();
+
+    // 6. Warm Candle Sconces
+    drawCandleSconce(166, 178);
+    drawCandleSconce(754, 168);
+  }
+
+  function drawWallTapestry(x, y, w, h) {
+    ctx.save();
+    // Wooden hanging rod with brass endcaps
+    ctx.fillStyle = "#5c3d27";
+    ctx.fillRect(x - 6, y, w + 12, 6);
+    ctx.fillStyle = PALETTE.brass;
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(CANVAS_W, 0);
-    ctx.lineTo(CANVAS_W, 52);
-    ctx.lineTo(0, 52);
+    ctx.arc(x - 6, y + 3, 4, 0, Math.PI * 2);
+    ctx.arc(x + w + 6, y + 3, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tapestry cloth body
+    const sway = Math.sin(state.time * 1.4) * 1.2;
+    ctx.fillStyle = "#692826";
+    ctx.beginPath();
+    ctx.moveTo(x, y + 6);
+    ctx.lineTo(x + w, y + 6);
+    ctx.lineTo(x + w + sway, y + h);
+    ctx.lineTo(x + sway, y + h);
     ctx.closePath();
     ctx.fill();
 
-    // Diagonal roof trusses
-    ctx.strokeStyle = "#241810";
-    ctx.lineWidth = 16;
-    for (let x = 90; x <= 870; x += 195) {
+    // Indigo inner field & gold geometric border
+    ctx.fillStyle = "#223859";
+    ctx.fillRect(x + 12, y + 18, w - 24, h - 32);
+    ctx.strokeStyle = PALETTE.brass;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x + 12, y + 18, w - 24, h - 32);
+
+    // Woven crescent moon & star pattern
+    ctx.fillStyle = "#f0cc6e";
+    ctx.beginPath();
+    ctx.arc(x + w / 2, y + 54, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#223859";
+    ctx.beginPath();
+    ctx.arc(x + w / 2 + 6, y + 50, 13, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Stepped diamond motif below moon
+    ctx.fillStyle = "#d99b26";
+    ctx.beginPath();
+    ctx.moveTo(x + w / 2, y + 76);
+    ctx.lineTo(x + w / 2 + 16, y + 92);
+    ctx.lineTo(x + w / 2, y + 108);
+    ctx.lineTo(x + w / 2 - 16, y + 92);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bottom fringe tassels
+    ctx.strokeStyle = "#dfd0ad";
+    ctx.lineWidth = 1.5;
+    for (let fx = x + 6; fx <= x + w - 6; fx += 8) {
       ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x - 42, 72);
+      ctx.moveTo(fx + sway, y + h);
+      ctx.lineTo(fx + sway * 1.5, y + h + 10);
       ctx.stroke();
     }
-
-    // Hanging yarn hanks from ceiling beam
-    drawHangingSkeins();
-
-    // 5. Candle Sconces on walls
-    drawCandleSconce(158, 178);
-    drawCandleSconce(722, 168);
+    ctx.restore();
   }
 
   function drawClerestoryWindow(x, y, w, h) {
@@ -1062,13 +1167,26 @@
     ctx.closePath();
 
     const skyGrad = ctx.createLinearGradient(x, y, x, y + h);
-    skyGrad.addColorStop(0, "#354970");
-    skyGrad.addColorStop(0.55, "#7d6864");
+    skyGrad.addColorStop(0, "#213152");
+    skyGrad.addColorStop(0.55, "#6b5a63");
     skyGrad.addColorStop(1, "#e5b064");
     ctx.fillStyle = skyGrad;
     ctx.fill();
 
-    // Leaded diamond/grid mullions
+    ctx.save();
+    ctx.clip();
+    // Twinkling stars in upper window sky
+    for (let i = 0; i < 8; i++) {
+      const st = state.particles.stars[i];
+      const tw = 0.35 + Math.sin(state.time * 2.5 + st.phase) * 0.35;
+      ctx.fillStyle = `rgba(255, 245, 210, ${tw})`;
+      ctx.beginPath();
+      ctx.arc(x + 12 + st.rx * (w - 24), y + 14 + st.ry * (h * 0.45), st.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Leaded arch & mullions
     ctx.strokeStyle = "#241810";
     ctx.lineWidth = 3;
     ctx.stroke();
@@ -1089,46 +1207,280 @@
     ctx.restore();
   }
 
+  function drawBalconyArch(x, y, w, h) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x, y + h);
+    ctx.lineTo(x, y + w * 0.48);
+    ctx.arc(x + w / 2, y + w * 0.48, w / 2, Math.PI, 0);
+    ctx.lineTo(x + w, y + h);
+    ctx.closePath();
+
+    const nightGrad = ctx.createLinearGradient(x, y, x, y + h);
+    nightGrad.addColorStop(0, "#121b33");
+    nightGrad.addColorStop(0.7, "#243459");
+    nightGrad.addColorStop(1, "#4e4756");
+    ctx.fillStyle = nightGrad;
+    ctx.fill();
+
+    ctx.save();
+    ctx.clip();
+    // Crescent moon & stars
+    ctx.fillStyle = "#f5e3ad";
+    ctx.beginPath();
+    ctx.arc(x + w * 0.66, y + 40, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#17223e";
+    ctx.beginPath();
+    ctx.arc(x + w * 0.66 + 4, y + 37, 9.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    for (let i = 8; i < state.particles.stars.length; i++) {
+      const st = state.particles.stars[i];
+      const tw = 0.35 + Math.sin(state.time * 2.2 + st.phase) * 0.4;
+      ctx.fillStyle = `rgba(245, 238, 210, ${tw})`;
+      ctx.beginPath();
+      ctx.arc(x + 10 + st.rx * (w - 20), y + 12 + st.ry * (h * 0.65), st.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Distant twilight rooftops/hills
+    ctx.fillStyle = "#1c1a29";
+    ctx.beginPath();
+    ctx.moveTo(x, y + h);
+    ctx.lineTo(x, y + h - 28);
+    ctx.lineTo(x + w * 0.35, y + h - 42);
+    ctx.lineTo(x + w * 0.7, y + h - 24);
+    ctx.lineTo(x + w, y + h - 36);
+    ctx.lineTo(x + w, y + h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Wooden arch trim & low parapet rail
+    ctx.strokeStyle = "#3a2517";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = "#4d3320";
+    ctx.fillRect(x - 6, y + h - 18, w + 12, 20);
+    ctx.strokeStyle = "#23150c";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x - 6, y + h - 18, w + 12, 20);
+    ctx.restore();
+  }
+
+  function drawWoodenLoftBridge() {
+    ctx.save();
+    // Upper ceiling rafters
+    ctx.fillStyle = "#170f0a";
+    ctx.fillRect(0, 0, CANVAS_W, 40);
+
+    // Diagonal truss beams meeting bridge
+    ctx.strokeStyle = "#261910";
+    ctx.lineWidth = 14;
+    for (let x = 85; x <= 880; x += 195) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x - 36, 60);
+      ctx.stroke();
+    }
+
+    // Elevated wooden loft bridge / catwalk spanning across the loft
+    const by = 56;
+    ctx.fillStyle = "#3d2819";
+    ctx.fillRect(0, by, CANVAS_W, 14);
+    ctx.fillStyle = "#26180f";
+    ctx.fillRect(0, by + 12, CANVAS_W, 4);
+
+    // Handrail & wooden bridge balusters
+    ctx.fillStyle = "#4e3422";
+    ctx.fillRect(0, by - 18, CANVAS_W, 5);
+    ctx.fillStyle = "#3a2517";
+    for (let px = 18; px < CANVAS_W; px += 34) {
+      ctx.fillRect(px, by - 13, 5, 13);
+    }
+
+    // Curved wooden arch support corbels beneath the bridge
+    ctx.strokeStyle = "#332115";
+    ctx.lineWidth = 8;
+    for (const cx of [185, 455, 745]) {
+      ctx.beginPath();
+      ctx.arc(cx, by + 34, 24, Math.PI, Math.PI * 1.5);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx + 10, by + 34, 24, Math.PI * 1.5, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Two gently swaying brass hanging lanterns under the wooden bridge
+    drawHangingLantern(172, by + 14, 0.3);
+    drawHangingLantern(748, by + 14, 1.9);
+    ctx.restore();
+  }
+
+  function drawHangingLantern(x, y, phase) {
+    const swing = Math.sin(state.time * 1.6 + phase) * 3;
+    const lx = x + swing;
+    const ly = y + 22;
+
+    const glow = ctx.createRadialGradient(lx, ly, 2, lx, ly, 42);
+    glow.addColorStop(0, "rgba(255, 206, 112, 0.35)");
+    glow.addColorStop(1, "rgba(255, 170, 70, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 42, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#23170f";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(lx, ly - 9);
+    ctx.stroke();
+
+    ctx.fillStyle = PALETTE.brass;
+    ctx.fillRect(lx - 6, ly - 9, 12, 3);
+    ctx.fillStyle = "#ffd977";
+    ctx.fillRect(lx - 4, ly - 6, 8, 11);
+    ctx.fillStyle = PALETTE.brass;
+    ctx.fillRect(lx - 6, ly + 5, 12, 3);
+  }
+
+  function drawSecondaryLoom(x, y, w, h) {
+    ctx.save();
+    // Wooden frame uprights & crossbars
+    ctx.fillStyle = "#462e1d";
+    ctx.fillRect(x, y, 10, h);
+    ctx.fillRect(x + w - 10, y, 10, h);
+    ctx.fillRect(x - 4, y + 4, w + 8, 12);
+    ctx.fillRect(x - 4, y + h - 14, w + 8, 12);
+
+    // Carved wooden bridge bar mid-frame
+    ctx.fillStyle = "#6c482d";
+    ctx.fillRect(x + 8, y + 66, w - 16, 7);
+
+    // Subtle glowing warp strings
+    ctx.strokeStyle = "rgba(235, 212, 165, 0.35)";
+    ctx.lineWidth = 1;
+    for (let sx = x + 16; sx <= x + w - 16; sx += 8) {
+      ctx.beginPath();
+      ctx.moveTo(sx, y + 16);
+      ctx.lineTo(sx, y + h - 14);
+      ctx.stroke();
+    }
+
+    // Woven geometric textile panel on lower half
+    const tx = x + 12;
+    const ty = y + 76;
+    const tw = w - 24;
+    const th = h - 92;
+    ctx.fillStyle = "#7a322b";
+    ctx.fillRect(tx, ty, tw, th);
+
+    // Saffron & indigo chevron textile bands
+    ctx.strokeStyle = "#e2a732";
+    ctx.lineWidth = 2;
+    for (let row = 0; row < 3; row++) {
+      const ry = ty + 14 + row * 20;
+      ctx.beginPath();
+      ctx.moveTo(tx + 4, ry);
+      ctx.lineTo(tx + tw * 0.25, ry - 7);
+      ctx.lineTo(tx + tw * 0.5, ry);
+      ctx.lineTo(tx + tw * 0.75, ry - 7);
+      ctx.lineTo(tx + tw - 4, ry);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function drawFloorRug(x, y, w, h) {
     ctx.save();
-    ctx.fillStyle = "#5e2824";
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = "#d4a853";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x + 6, y + 6, w - 12, h - 12);
-    ctx.fillStyle = "#2b4266";
-    ctx.fillRect(x + 18, y + 14, w - 36, h - 28);
-    // Diamond motif
-    ctx.fillStyle = "#d4a853";
-    for (let cx = x + 52; cx < x + w - 30; cx += 52) {
+    // Fringe tassels along left & right edges
+    ctx.strokeStyle = "#d9c8a2";
+    ctx.lineWidth = 1.5;
+    for (let fy = y + 6; fy < y + h - 4; fy += 6) {
       ctx.beginPath();
-      ctx.moveTo(cx, y + h / 2 - 11);
-      ctx.lineTo(cx + 12, y + h / 2);
-      ctx.lineTo(cx, y + h / 2 + 11);
-      ctx.lineTo(cx - 12, y + h / 2);
+      ctx.moveTo(x - 9, fy);
+      ctx.lineTo(x, fy);
+      ctx.moveTo(x + w, fy);
+      ctx.lineTo(x + w + 9, fy);
+      ctx.stroke();
+    }
+
+    // Crimson outer field & brass woven border
+    ctx.fillStyle = "#5c2723";
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = "#c99b48";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 5, y + 5, w - 10, h - 10);
+
+    // Indigo inner weave
+    ctx.fillStyle = "#263b5c";
+    ctx.fillRect(x + 16, y + 13, w - 32, h - 26);
+
+    // Stepped diamond medallions & corner triangles
+    ctx.fillStyle = "#d4a853";
+    for (let cx = x + 48; cx < x + w - 28; cx += 48) {
+      ctx.beginPath();
+      ctx.moveTo(cx, y + h / 2 - 12);
+      ctx.lineTo(cx + 13, y + h / 2);
+      ctx.lineTo(cx, y + h / 2 + 12);
+      ctx.lineTo(cx - 13, y + h / 2);
       ctx.closePath();
       ctx.fill();
+
+      ctx.fillStyle = "#9c3932";
+      ctx.beginPath();
+      ctx.arc(cx, y + h / 2, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#d4a853";
     }
     ctx.restore();
   }
 
   function drawHangingSkeins() {
-    const colors = ["#b6463b", "#d99b26", "#3b659e", "#6d8f5e", "#c97b49"];
-    for (let i = 0; i < colors.length; i++) {
-      const sx = 355 + i * 24;
-      const sy = 56 + (i % 2) * 8;
-      ctx.strokeStyle = "#5b412c";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(sx, 48);
-      ctx.lineTo(sx, sy);
-      ctx.stroke();
+    const groups = [
+      { startX: 332, colors: ["#c4483d", "#e3a62e", "#3d6ca8", "#4d8a5e", "#94487a", "#e6d6b5"] },
+      { startX: 668, colors: ["#e3a62e", "#3d6ca8", "#c4483d"] },
+    ];
 
-      ctx.fillStyle = colors[i];
-      ctx.beginPath();
-      ctx.ellipse(sx, sy + 20, 7, 20, 0, 0, Math.PI * 2);
-      ctx.fill();
+    ctx.save();
+    for (const g of groups) {
+      for (let i = 0; i < g.colors.length; i++) {
+        const anchorX = g.startX + i * 23;
+        const anchorY = 70;
+        const sway = Math.sin(state.time * 1.8 + i * 0.75 + g.startX * 0.02) * 3.5;
+        const len = 36 + (i % 3) * 10;
+
+        // Suspension cord from wooden bridge
+        ctx.strokeStyle = "#6c4e35";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(anchorX, anchorY);
+        ctx.lineTo(anchorX + sway * 0.5, anchorY + 12);
+        ctx.stroke();
+
+        // Dyed wool skein body
+        ctx.fillStyle = g.colors[i];
+        ctx.beginPath();
+        ctx.ellipse(anchorX + sway, anchorY + 12 + len * 0.45, 6.5, len * 0.45, sway * 0.03, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Loose trailing thread tail
+        ctx.strokeStyle = g.colors[i];
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(anchorX + sway, anchorY + 12 + len * 0.85);
+        ctx.quadraticCurveTo(
+          anchorX + sway * 1.4,
+          anchorY + 12 + len + 10,
+          anchorX + sway * 1.8,
+          anchorY + 12 + len + 20
+        );
+        ctx.stroke();
+      }
     }
+    ctx.restore();
   }
 
   function drawCandleSconce(x, y) {
@@ -1257,17 +1609,28 @@
     ctx.lineTo(246, 292);
     ctx.stroke();
 
+    // Carved wooden monochord practice bridge on right side of desk
+    ctx.fillStyle = "#4d2f1c";
+    ctx.beginPath();
+    ctx.moveTo(262, 286);
+    ctx.lineTo(271, 276);
+    ctx.lineTo(280, 286);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = PALETTE.brass;
+    ctx.fillRect(269, 275, 4, 3);
+
     // Bone Tuning Fork (visible until collected)
     if (!state.flags.deskChecked) {
       ctx.strokeStyle = "#f4ebd7";
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.moveTo(276, 292);
-      ctx.lineTo(288, 285);
-      ctx.moveTo(288, 285);
-      ctx.lineTo(298, 276);
-      ctx.moveTo(288, 285);
-      ctx.lineTo(302, 284);
+      ctx.moveTo(282, 294);
+      ctx.lineTo(294, 286);
+      ctx.moveTo(294, 286);
+      ctx.lineTo(304, 277);
+      ctx.moveTo(294, 286);
+      ctx.lineTo(308, 285);
       ctx.stroke();
     }
   }
@@ -1308,6 +1671,17 @@
     const w = 176;
     const h = 250;
 
+    // Carved wooden finials atop both uprights
+    ctx.fillStyle = "#5d3e28";
+    ctx.beginPath();
+    ctx.moveTo(x - 1, y);
+    ctx.lineTo(x + 8, y - 14);
+    ctx.lineTo(x + 17, y);
+    ctx.moveTo(x + w - 17, y);
+    ctx.lineTo(x + w - 8, y - 14);
+    ctx.lineTo(x + w + 1, y);
+    ctx.fill();
+
     // Uprights & crossbeams
     ctx.fillStyle = "#4d3320";
     ctx.fillRect(x, y, 16, h);
@@ -1315,8 +1689,18 @@
     ctx.fillRect(x - 6, y, w + 12, 18); // Top beam
     ctx.fillRect(x - 8, y + h - 22, w + 16, 22); // Base beam
 
-    // Carved G1278 emblem on top beam
+    // Carved wooden pegs & brass winding gear along right upright
     ctx.fillStyle = PALETTE.brass;
+    ctx.beginPath();
+    ctx.arc(x + w + 2, y + 34, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#7a5337";
+    for (let i = 0; i < 4; i++) {
+      ctx.fillRect(x + 28 + i * 32, y - 4, 6, 5);
+    }
+
+    // Carved G1278 emblem on top beam
+    ctx.fillStyle = PALETTE.brassBright;
     ctx.font = "bold 11px Georgia, serif";
     ctx.textAlign = "center";
     ctx.fillText("G · 1278", x + w / 2, y + 13);
@@ -1330,62 +1714,119 @@
     if (state.flags.tapestryCompleted) {
       // Completed glowing Astral Monochord Tapestry!
       const tapGrad = ctx.createLinearGradient(innerX, innerY, innerX, innerY + innerH);
-      tapGrad.addColorStop(0, "#1c2d4f");
-      tapGrad.addColorStop(0.5, "#2d4c7c");
+      tapGrad.addColorStop(0, "#172747");
+      tapGrad.addColorStop(0.5, "#2b4a7a");
       tapGrad.addColorStop(1, "#7c2e28");
       ctx.fillStyle = tapGrad;
       ctx.fillRect(innerX, innerY, innerW, innerH);
 
-      // Woven golden geometric star & harmonic arcs
+      // Decorative woven border & geometric corner motifs
+      ctx.strokeStyle = PALETTE.brass;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(innerX + 5, innerY + 5, innerW - 10, innerH - 10);
+
+      // Woven golden celestial star & harmonic arcs
+      ctx.save();
+      ctx.shadowColor = "rgba(243, 207, 122, 0.7)";
+      ctx.shadowBlur = 10;
       ctx.strokeStyle = PALETTE.brassBright;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(innerX + innerW / 2, innerY + innerH * 0.42, 34, 0, Math.PI * 2);
+      ctx.arc(innerX + innerW / 2, innerY + innerH * 0.4, 32, 0, Math.PI * 2);
       ctx.stroke();
       for (let i = 0; i < 8; i++) {
-        const ang = (i * Math.PI) / 4;
+        const ang = (i * Math.PI) / 4 + state.time * 0.12;
         ctx.beginPath();
-        ctx.moveTo(innerX + innerW / 2, innerY + innerH * 0.42);
+        ctx.moveTo(innerX + innerW / 2, innerY + innerH * 0.4);
         ctx.lineTo(
-          innerX + innerW / 2 + Math.cos(ang) * 44,
-          innerY + innerH * 0.42 + Math.sin(ang) * 44
+          innerX + innerW / 2 + Math.cos(ang) * 42,
+          innerY + innerH * 0.4 + Math.sin(ang) * 42
         );
         ctx.stroke();
       }
+      ctx.restore();
+
       // Harmonic wave bands at base
       ctx.strokeStyle = "#e2a732";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      for (let px = 0; px <= innerW; px += 4) {
-        const wy = innerY + innerH * 0.78 + Math.sin(px * 0.12 + state.time * 2) * 6;
-        if (px === 0) ctx.moveTo(innerX + px, wy);
+      for (let px = 4; px <= innerW - 4; px += 4) {
+        const wy = innerY + innerH * 0.78 + Math.sin(px * 0.12 + state.time * 2.2) * 6;
+        if (px === 4) ctx.moveTo(innerX + px, wy);
         else ctx.lineTo(innerX + px, wy);
       }
       ctx.stroke();
     } else {
-      // Half-woven / unstrung loom
-      ctx.fillStyle = "rgba(20, 14, 10, 0.55)";
+      // Half-woven / glowing warp loom
+      ctx.fillStyle = "rgba(18, 12, 9, 0.62)";
       ctx.fillRect(innerX, innerY, innerW, innerH);
 
-      // Base partial weave
-      ctx.fillStyle = "#5c362c";
-      ctx.fillRect(innerX, innerY + innerH - 42, innerW, 42);
+      // Base partial textile weave with diamond trim
+      ctx.fillStyle = "#5c3128";
+      ctx.fillRect(innerX, innerY + innerH - 46, innerW, 46);
+      ctx.strokeStyle = "#d4a853";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let px = 0; px < innerW; px += 16) {
+        ctx.moveTo(innerX + px, innerY + innerH - 36);
+        ctx.lineTo(innerX + px + 8, innerY + innerH - 43);
+        ctx.lineTo(innerX + px + 16, innerY + innerH - 36);
+      }
+      ctx.stroke();
 
-      // 4 slack or strung warp chords
-      const strColors = ["#8f3e38", "#b58b35", "#3d5e8c", "#b89c56"];
+      // Carved wooden monochord bridge spanning the warp frame
+      const bridgeY = innerY + 86;
+      ctx.fillStyle = "#6e492c";
+      ctx.fillRect(innerX - 4, bridgeY, innerW + 8, 9);
+      ctx.strokeStyle = "#2b1b10";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(innerX - 4, bridgeY, innerW + 8, 9);
+
+      // 4 glowing harmonic warp strings
+      const strColors = ["#e25b50", "#f3b944", "#5c92db", "#ffe08a"];
+      const glowPulse = 0.55 + Math.sin(state.time * 3.1) * 0.25;
       for (let i = 0; i < 4; i++) {
         const sx = innerX + 20 + i * 30;
-        ctx.strokeStyle = state.flags.loomStrung ? strColors[i] : "rgba(210, 195, 165, 0.35)";
-        ctx.lineWidth = state.flags.loomStrung ? 2.5 : 1.5;
+        const isStrung = state.flags.loomStrung;
+
+        ctx.save();
+        ctx.strokeStyle = isStrung ? strColors[i] : "rgba(232, 208, 165, 0.45)";
+        ctx.shadowColor = isStrung ? strColors[i] : "rgba(243, 207, 122, 0.45)";
+        ctx.shadowBlur = isStrung ? 12 * glowPulse : 5 * glowPulse;
+        ctx.lineWidth = isStrung ? 2.8 : 1.6;
         ctx.beginPath();
         ctx.moveTo(sx, innerY);
-        if (!state.flags.loomStrung) {
-          ctx.quadraticCurveTo(sx + (i % 2 === 0 ? 8 : -8), innerY + innerH / 2, sx, innerY + innerH);
+        if (!isStrung) {
+          ctx.quadraticCurveTo(sx + (i % 2 === 0 ? 7 : -7), innerY + innerH / 2, sx, innerY + innerH);
         } else {
           ctx.lineTo(sx, innerY + innerH);
         }
         ctx.stroke();
+        ctx.restore();
+
+        // Small wooden bridge saddle under each string
+        ctx.fillStyle = PALETTE.brass;
+        ctx.beginPath();
+        ctx.moveTo(sx - 4, bridgeY + 9);
+        ctx.lineTo(sx, bridgeY - 2);
+        ctx.lineTo(sx + 4, bridgeY + 9);
+        ctx.closePath();
+        ctx.fill();
       }
     }
+
+    // Floating glowing string motes rising gently from the Great Loom
+    ctx.save();
+    for (const sp of state.particles.sparks) {
+      const alpha = (state.flags.loomStrung || state.flags.tapestryCompleted ? 0.65 : 0.25) *
+        (0.5 + 0.5 * Math.sin(state.time * 4 + sp.phase));
+      ctx.fillStyle = sp.color;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   function drawWoolBasket() {
@@ -1787,10 +2228,13 @@
       ctx.lineTo(stringRight, sy);
       ctx.stroke();
 
-      // Active vibrating segment (left of bridge)
+      // Active vibrating glowing segment (left of bridge)
       const vib = state.loom.vibrations[i];
+      ctx.save();
       ctx.strokeStyle = s.color;
-      ctx.lineWidth = 3;
+      ctx.shadowColor = s.color;
+      ctx.shadowBlur = inTune ? 14 : vib > 0.05 ? 12 : 5;
+      ctx.lineWidth = inTune ? 3.5 : 3;
       ctx.beginPath();
       for (let px = stringLeft; px <= bridgeX; px += 4) {
         const u = (px - stringLeft) / (bridgeX - stringLeft);
@@ -1799,18 +2243,23 @@
         else ctx.lineTo(px, sy + amp);
       }
       ctx.stroke();
+      ctx.restore();
 
-      // Movable Brass Bridge
-      ctx.fillStyle = inTune ? "#8ee0a0" : PALETTE.brassBright;
+      // Carved Wooden Bridge with Brass Saddle
+      ctx.fillStyle = "#6e4629";
       ctx.beginPath();
       ctx.moveTo(bridgeX, sy - 11);
-      ctx.lineTo(bridgeX + 9, sy + 10);
-      ctx.lineTo(bridgeX - 9, sy + 10);
+      ctx.lineTo(bridgeX + 11, sy + 12);
+      ctx.lineTo(bridgeX - 11, sy + 12);
       ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = "#1b120b";
       ctx.lineWidth = 1.5;
       ctx.stroke();
+
+      // Brass crest saddle
+      ctx.fillStyle = inTune ? "#8ee0a0" : PALETTE.brassBright;
+      ctx.fillRect(bridgeX - 4, sy - 11, 8, 4);
     }
 
     // Weaving Shuttle Pass Animation
