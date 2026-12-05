@@ -47,6 +47,14 @@
     { label: "1:1", num: 1, den: 1, ratio: 1.0, name: "Unison" },
   ];
 
+  const FIRST_THREAD_STRING = {
+    id: "first_thread",
+    name: "I · First Thread",
+    color: "#e8a848",
+    targetNotch: 1, // 1:2
+    targetLabel: "1:2",
+  };
+
   const LOOM_STRINGS = [
     {
       id: "crimson",
@@ -219,9 +227,11 @@
 
   function createInitialState() {
     return {
-      mode: "title", // 'title' | 'loft' | 'loom' | 'epilogue' | 'gameover'
+      mode: "title", // 'title' | 'loft' | 'loom' | 'level1_complete' | 'epilogue' | 'gameover'
+      level: 1, // 1 = First Threads, 2 = Harmonic Loom
       time: 0,
       elapsedTime: 0,
+      level1CompleteTimer: 0,
       paused: false,
       lives: 3,
       maxLives: 3,
@@ -231,6 +241,7 @@
       selectedItem: null,
       inventory: [],
       flags: {
+        level1Done: false,
         deskChecked: false,
         codexRead: false,
         spindleTaken: false,
@@ -256,8 +267,8 @@
       },
       dialogue: {
         speaker: "Elara the Apprentice",
-        text: "Welcome to the G1278 Weaving Loft. Gather the missing threads and tune the Great Loom Monochord.",
-        timer: 7.5,
+        text: "Level 1: First Threads — Walk to the Great Loom Monochord (click it or press E) to solve the 1:2 string puzzle.",
+        timer: 8.5,
       },
       hoveredHotspot: null,
       loom: {
@@ -336,6 +347,10 @@
       rect: { x: 48, y: 256, w: 120, h: 96 },
       walkTo: { x: 146, y: 382 },
       interact(state, audio, helpers) {
+        if (state.level === 1) {
+          helpers.say("Indigo Dye Vat", "Leave the dye vats for later — in Level 1, focus on the single First Thread on the Great Loom!");
+          return;
+        }
         if (state.flags.shuttleDyed) {
           helpers.say("Dye Vats", "The woad-indigo bath steams gently. Your shuttle already holds its deep midnight hue.");
           return;
@@ -358,6 +373,10 @@
       rect: { x: 184, y: 272, w: 136, h: 78 },
       walkTo: { x: 250, y: 382 },
       interact(state, audio, helpers) {
+        if (state.level === 1) {
+          helpers.say("Drafting Desk", "In Level 1: First Threads, head straight to the Great Loom to learn the 1:2 monochord division!");
+          return;
+        }
         if (!state.flags.deskChecked) {
           state.flags.deskChecked = true;
           state.flags.codexRead = true;
@@ -384,6 +403,10 @@
       rect: { x: 350, y: 172, w: 92, h: 118 },
       walkTo: { x: 396, y: 342 },
       interact(state, audio, helpers) {
+        if (state.level === 1) {
+          helpers.say("Spindle Rack", "The tangled warp spools rest untouched during Level 1. Tune the single First Thread on the Great Loom first!");
+          return;
+        }
         if (!state.flags.spindleTaken) {
           state.flags.spindleTaken = true;
           state.score += 100;
@@ -401,6 +424,15 @@
       rect: { x: 472, y: 92, w: 188, h: 258 },
       walkTo: { x: 566, y: 374 },
       interact(state, audio, helpers) {
+        if (state.level === 1) {
+          state.mode = "loom";
+          audio.playPluck(220, 0.9, 0.14);
+          helpers.say(
+            "Level 1: First Threads",
+            "Slide the wooden bridge halfway (1:2) between the two fixed nodes until it turns green!"
+          );
+          return;
+        }
         if (state.flags.tapestryCompleted) {
           audio.playHarmonicFinale();
           helpers.say("G1278 Tapestry", "The Astral Monochord Tapestry shimmers with woven starlight, humming softly in perfect fifths.");
@@ -440,6 +472,10 @@
       rect: { x: 682, y: 326, w: 74, h: 58 },
       walkTo: { x: 678, y: 406 },
       interact(state, audio, helpers) {
+        if (state.level === 1) {
+          helpers.say("Cedar Basket", "Save the wool skeins for Level 2 — tune the single 1:2 string on the Great Loom first!");
+          return;
+        }
         if (!state.flags.saffronTaken) {
           state.flags.saffronTaken = true;
           state.score += 100;
@@ -457,6 +493,10 @@
       rect: { x: 778, y: 260, w: 112, h: 88 },
       walkTo: { x: 760, y: 378 },
       interact(state, audio, helpers) {
+        if (state.level === 1) {
+          helpers.say("Resonance Chest", "This bronze chest unlocks in Level 2. For now, practice the 1:2 division on the Great Loom!");
+          return;
+        }
         if (state.flags.chestOpened) {
           helpers.say("Resonance Chest", "The bronze acoustic latch rests open. Inside is a velvet groove where the Brass Bridge sat.");
           return;
@@ -537,8 +577,33 @@
     syncHUD();
   }
 
+  function advanceToLevel2() {
+    state.level = 2;
+    state.mode = "loft";
+    state.flags.level1Done = true;
+    state.level1CompleteTimer = 0;
+    state.loom.notches = [4, 0, 3, 2];
+    state.loom.bridgeRatios = [1.0, 1 / 3, 0.75, 2 / 3];
+    state.loom.vibrations = [0, 0, 0, 0];
+    state.loom.activeString = 0;
+    state.loom.draggingString = -1;
+    state.scoredStrings = [false, false, false, false];
+    helpers.say(
+      "Level 2: Harmonic Loom",
+      "Tangled workshop threads are now active! Gather the Tuning Fork, Indigo Shuttle, Saffron Skein, and Brass Bridge."
+    );
+    syncHUD();
+  }
+
   function togglePause() {
-    if (state.mode === "title" || state.mode === "epilogue" || state.mode === "gameover") return;
+    if (
+      state.mode === "title" ||
+      state.mode === "epilogue" ||
+      state.mode === "gameover" ||
+      state.mode === "level1_complete"
+    ) {
+      return;
+    }
     state.paused = !state.paused;
     if (state.paused) {
       state.loom.draggingString = -1;
@@ -555,23 +620,48 @@
   }
 
   function computeHudData() {
-    let level = "1 · Loft";
+    let level = state.level === 1 ? "1 · First Threads" : "2 · Harmonic Loom";
     if (state.flags.tapestryCompleted || state.mode === "epilogue") {
       level = "3 · Mastery";
-    } else if (state.mode === "loom" || state.flags.loomStrung) {
-      level = "2 · Monochord";
     }
 
     let objective = "Inspect the Drafting Desk";
-    let targetRatio = "3:4 · 2:3 · 1:2 · 1:3";
+    let targetRatio = state.level === 1 ? "1:2" : "3:4 · 2:3 · 1:2 · 1:3";
+
+    if (state.mode === "level1_complete") {
+      if (key === "enter" || key === " ") {
+        advanceToLevel2();
+        audio.playPickup();
+      } else if (key === "r") {
+        resetGame();
+        state.mode = "loom";
+      }
+      return;
+    }
 
     if (state.mode === "gameover") {
       objective = "Tapestry unraveled — Restart";
+    } else if (state.mode === "level1_complete") {
+      objective = "Level 1 Complete! Continue";
+      targetRatio = "1:2 Solved!";
     } else if (state.mode === "epilogue" || state.flags.tapestryCompleted) {
       objective = "Tapestry G1278 Woven!";
       targetRatio = "All Tuned";
     } else if (state.mode === "title") {
-      objective = "Enter the Weaving Loft";
+      objective = "Enter Level 1: First Threads";
+    } else if (state.level === 1) {
+      if (state.mode === "loom") {
+        if (isLoomSolved()) {
+          objective = "1:2 Ratio Achieved!";
+          targetRatio = "1:2 (Matched!)";
+        } else {
+          objective = "Move wooden bridge to 1:2";
+          targetRatio = "1:2 (Halfway)";
+        }
+      } else {
+        objective = "Approach Great Loom & tune 1:2";
+        targetRatio = "1:2 (Halfway)";
+      }
     } else if (state.mode === "loom") {
       if (state.loom.weaving) {
         objective = "Weaving Celestial Tapestry...";
@@ -600,16 +690,29 @@
       }
     }
 
-    const tunedCount = LOOM_STRINGS.filter((_, idx) => evaluateBridgeDivision(idx).isMatch).length;
-    const stepsDone =
-      (state.flags.deskChecked ? 1 : 0) +
-      (state.flags.spindleTaken ? 1 : 0) +
-      (state.flags.shuttleDyed ? 1 : 0) +
-      (state.flags.saffronTaken ? 1 : 0) +
-      (state.flags.chestOpened ? 1 : 0) +
-      (state.flags.loomStrung ? 1 : 0) +
-      (state.flags.tapestryCompleted ? 4 : Math.min(3, tunedCount));
-    const progressPct = state.flags.tapestryCompleted ? 100 : Math.min(95, Math.round((stepsDone / 10) * 100));
+    let progressPct = 0;
+    if (state.level === 1) {
+      if (state.flags.level1Done || state.mode === "level1_complete") {
+        progressPct = 100;
+      } else if (state.mode === "loom" && isLoomSolved()) {
+        progressPct = 100;
+      } else if (state.mode === "loom") {
+        progressPct = 50;
+      } else {
+        progressPct = 15;
+      }
+    } else {
+      const tunedCount = LOOM_STRINGS.filter((_, idx) => evaluateBridgeDivision(idx).isMatch).length;
+      const stepsDone =
+        (state.flags.deskChecked ? 1 : 0) +
+        (state.flags.spindleTaken ? 1 : 0) +
+        (state.flags.shuttleDyed ? 1 : 0) +
+        (state.flags.saffronTaken ? 1 : 0) +
+        (state.flags.chestOpened ? 1 : 0) +
+        (state.flags.loomStrung ? 1 : 0) +
+        (state.flags.tapestryCompleted ? 4 : Math.min(3, tunedCount));
+      progressPct = state.flags.tapestryCompleted ? 100 : Math.min(95, Math.round((stepsDone / 10) * 100));
+    }
 
     return { level, objective, targetRatio, progressPct };
   }
@@ -637,7 +740,11 @@
     if (btnPause) {
       btnPause.textContent = state.paused ? "Resume" : "Pause";
       btnPause.classList.toggle("is-paused", state.paused);
-      btnPause.disabled = state.mode === "title" || state.mode === "epilogue" || state.mode === "gameover";
+      btnPause.disabled =
+        state.mode === "title" ||
+        state.mode === "epilogue" ||
+        state.mode === "gameover" ||
+        state.mode === "level1_complete";
     }
   }
 
@@ -703,17 +810,22 @@
   }
 
   // Monochord board geometry for mouse & keyboard interaction
+  function getActiveLoomStrings() {
+    return state.level === 1 ? [FIRST_THREAD_STRING] : LOOM_STRINGS;
+  }
+
   function getLoomGeometry() {
     const board = { x: 130, y: 72, w: 700, h: 374 };
     const stringLeft = 290;
     const stringRight = 760;
     const stringLen = stringRight - stringLeft;
-    const stringYs = [152, 208, 264, 320];
+    const stringYs = state.level === 1 ? [232] : [152, 208, 264, 320];
     return { board, stringLeft, stringRight, stringLen, stringYs };
   }
 
   function evaluateBridgeDivision(idx) {
-    const s = LOOM_STRINGS[idx];
+    const activeStrings = getActiveLoomStrings();
+    const s = activeStrings[idx] || activeStrings[0];
     const targetNotch = MONOCHORD_NOTCHES[s.targetNotch];
     const currentNotchIdx = state.loom.notches[idx];
     const currentNotch = MONOCHORD_NOTCHES[currentNotchIdx];
@@ -736,6 +848,7 @@
   }
 
   function awardStringScore(idx) {
+    if (state.level === 1) return;
     if (!state.scoredStrings[idx] && evaluateBridgeDivision(idx).isMatch) {
       state.scoredStrings[idx] = true;
       state.score += 150;
@@ -743,6 +856,7 @@
   }
 
   function penalizeOutOfTuneWeave() {
+    if (state.level === 1) return;
     state.lives = Math.max(0, state.lives - 1);
     state.score = Math.max(0, state.score - 50);
     audio.playPluck(138.59, 0.55, 0.2);
@@ -766,7 +880,8 @@
   }
 
   function isLoomSolved() {
-    return LOOM_STRINGS.every((_, idx) => evaluateBridgeDivision(idx).isMatch);
+    const activeStrings = getActiveLoomStrings();
+    return activeStrings.every((_, idx) => evaluateBridgeDivision(idx).isMatch);
   }
 
   function startWeaving() {
@@ -800,10 +915,32 @@
       return;
     }
 
+    if (state.mode === "level1_complete") {
+      if (key === "enter" || key === " ") {
+        advanceToLevel2();
+        audio.playPickup();
+      } else if (key === "r") {
+        resetGame();
+        state.mode = "loom";
+      }
+      return;
+    }
+
     if (state.mode === "gameover") {
       if (pointInRect(pos.x, pos.y, { x: 382, y: 316, w: 196, h: 44 })) {
         resetGame();
         audio.playPluck(330, 0.8, 0.15);
+      }
+      return;
+    }
+
+    if (state.mode === "level1_complete") {
+      if (pointInRect(pos.x, pos.y, { x: 300, y: 342, w: 180, h: 42 })) {
+        advanceToLevel2();
+        audio.playPickup();
+      } else if (pointInRect(pos.x, pos.y, { x: 496, y: 342, w: 164, h: 42 })) {
+        resetGame();
+        state.mode = "loom";
       }
       return;
     }
@@ -894,19 +1031,22 @@
       return;
     }
 
-    // Weave Tapestry button
-    const weaveBtn = { x: board.x + board.w / 2 - 115, y: board.y + board.h - 54, w: 230, h: 38 };
-    if (pointInRect(pos.x, pos.y, weaveBtn)) {
-      if (isLoomSolved()) {
-        startWeaving();
-      } else {
-        penalizeOutOfTuneWeave();
+    // Weave Tapestry button (Level 2 only; Level 1 completes automatically on 1:2)
+    if (state.level === 2) {
+      const weaveBtn = { x: board.x + board.w / 2 - 115, y: board.y + board.h - 54, w: 230, h: 38 };
+      if (pointInRect(pos.x, pos.y, weaveBtn)) {
+        if (isLoomSolved()) {
+          startWeaving();
+        } else {
+          penalizeOutOfTuneWeave();
+        }
+        return;
       }
-      return;
     }
 
     // Click on string track (grab & slide movable bridge) or left pluck button
-    for (let i = 0; i < LOOM_STRINGS.length; i++) {
+    const activeStrings = getActiveLoomStrings();
+    for (let i = 0; i < activeStrings.length; i++) {
       const sy = stringYs[i];
       if (pointInRect(pos.x, pos.y, { x: board.x + 22, y: sy - 17, w: 126, h: 34 })) {
         state.loom.activeString = i;
@@ -927,7 +1067,14 @@
   }
 
   function updateCanvasCursor(pos) {
-    if (state.mode === "title" || state.mode === "epilogue" || state.mode === "gameover" || state.showCodex || state.paused) {
+    if (
+      state.mode === "title" ||
+      state.mode === "epilogue" ||
+      state.mode === "gameover" ||
+      state.mode === "level1_complete" ||
+      state.showCodex ||
+      state.paused
+    ) {
       canvas.style.cursor = "pointer";
       return;
     }
@@ -944,11 +1091,15 @@
       const { board, stringLeft, stringRight, stringLen, stringYs } = getLoomGeometry();
       const weaveBtn = { x: board.x + board.w / 2 - 115, y: board.y + board.h - 54, w: 230, h: 38 };
       const closeBtn = { x: board.x + board.w - 118, y: board.y + 14, w: 100, h: 28 };
-      if (pointInRect(pos.x, pos.y, closeBtn) || (isLoomSolved() && pointInRect(pos.x, pos.y, weaveBtn))) {
+      if (
+        pointInRect(pos.x, pos.y, closeBtn) ||
+        (state.level === 2 && isLoomSolved() && pointInRect(pos.x, pos.y, weaveBtn))
+      ) {
         canvas.style.cursor = "pointer";
         return;
       }
-      for (let i = 0; i < LOOM_STRINGS.length; i++) {
+      const activeStrings = getActiveLoomStrings();
+      for (let i = 0; i < activeStrings.length; i++) {
         const sy = stringYs[i];
         if (pointInRect(pos.x, pos.y, { x: board.x + 22, y: sy - 17, w: 126, h: 34 })) {
           canvas.style.cursor = "pointer";
@@ -1024,7 +1175,8 @@
 
       state.loom.hoverString = -1;
       state.loom.hoverNotch = -1;
-      for (let i = 0; i < LOOM_STRINGS.length; i++) {
+      const activeStrings = getActiveLoomStrings();
+      for (let i = 0; i < activeStrings.length; i++) {
         const sy = stringYs[i];
         if (Math.abs(pos.y - sy) <= 22 && pos.x >= stringLeft - 14 && pos.x <= stringRight + 14) {
           state.loom.hoverString = i;
@@ -1106,6 +1258,17 @@
       return;
     }
 
+    if (state.mode === "level1_complete") {
+      if (key === "enter" || key === " ") {
+        advanceToLevel2();
+        audio.playPickup();
+      } else if (key === "r") {
+        resetGame();
+        state.mode = "loom";
+      }
+      return;
+    }
+
     if (state.mode === "gameover") {
       if (key === "enter" || key === " " || key === "r") {
         resetGame();
@@ -1136,10 +1299,12 @@
     }
 
     if (state.mode === "loom" && !state.loom.weaving) {
+      const activeStrings = getActiveLoomStrings();
+      const maxStrings = activeStrings.length;
       if (key === "arrowup" || key === "w") {
-        state.loom.activeString = (state.loom.activeString + 3) % 4;
+        state.loom.activeString = (state.loom.activeString + maxStrings - 1) % maxStrings;
       } else if (key === "arrowdown" || key === "s") {
-        state.loom.activeString = (state.loom.activeString + 1) % 4;
+        state.loom.activeString = (state.loom.activeString + 1) % maxStrings;
       } else if (key === "arrowleft" || key === "a") {
         const s = state.loom.activeString;
         state.loom.notches[s] = Math.max(0, state.loom.notches[s] - 1);
@@ -1150,7 +1315,7 @@
         pluckLoomString(s);
       } else if (key === " " || key === "e") {
         pluckLoomString(state.loom.activeString);
-      } else if (key === "enter") {
+      } else if (key === "enter" && state.level === 2) {
         if (isLoomSolved()) {
           startWeaving();
         } else {
@@ -1158,8 +1323,10 @@
         }
       } else if (["1", "2", "3", "4"].includes(key)) {
         const idx = Number(key) - 1;
-        state.loom.activeString = idx;
-        pluckLoomString(idx);
+        if (idx < maxStrings) {
+          state.loom.activeString = idx;
+          pluckLoomString(idx);
+        }
       }
       return;
     }
@@ -1279,13 +1446,31 @@
     // Loom string vibration decay, smooth bridge sliding & weaving sequence
     if (state.mode === "loom") {
       const bridgeBlend = 1 - Math.exp(-18 * dt);
-      for (let i = 0; i < 4; i++) {
+      const activeCount = getActiveLoomStrings().length;
+      for (let i = 0; i < activeCount; i++) {
         state.loom.vibrations[i] = Math.max(0, state.loom.vibrations[i] - dt * 1.1);
         if (state.loom.draggingString !== i) {
           const targetRatio = MONOCHORD_NOTCHES[state.loom.notches[i]].ratio;
           state.loom.bridgeRatios[i] += (targetRatio - state.loom.bridgeRatios[i]) * bridgeBlend;
         }
       }
+
+      // Level 1 completes automatically when the 1:2 ratio is achieved
+      if (state.level === 1 && !state.flags.level1Done) {
+        if (evaluateBridgeDivision(0).isMatch && state.loom.draggingString !== 0) {
+          state.level1CompleteTimer += dt;
+          if (state.level1CompleteTimer >= 0.45) {
+            state.flags.level1Done = true;
+            state.score += 300;
+            state.mode = "level1_complete";
+            audio.playPickup();
+            helpers.say("Level 1 Complete!", "You solved the 1:2 First Thread puzzle! Ready for Level 2: Harmonic Loom.");
+          }
+        } else {
+          state.level1CompleteTimer = 0;
+        }
+      }
+
       if (state.loom.weaving) {
         state.loom.weaveProgress += dt * 0.28;
         state.loom.weavePassTimer += dt;
@@ -1439,6 +1624,8 @@
       drawPauseOverlay();
     } else if (state.mode === "gameover") {
       drawGameOverOverlay();
+    } else if (state.mode === "level1_complete") {
+      drawLevel1CompleteOverlay();
     } else if (state.mode === "loom") {
       drawLoomOverlay();
     } else if (state.showCodex) {
@@ -2239,36 +2426,72 @@
       ctx.lineWidth = 1.2;
       ctx.strokeRect(innerX - 4, bridgeY, innerW + 8, 9);
 
-      // 4 glowing harmonic warp strings
+      // 4 glowing harmonic warp strings (or single First Thread in Level 1 — no tangled warps)
       const strColors = ["#e25b50", "#f3b944", "#5c92db", "#ffe08a"];
       const glowPulse = 0.55 + Math.sin(state.time * 3.1) * 0.25;
-      for (let i = 0; i < 4; i++) {
-        const sx = innerX + 20 + i * 30;
-        const isStrung = state.flags.loomStrung;
-
+      if (state.level === 1) {
+        const sx = innerX + innerW / 2;
         ctx.save();
-        ctx.strokeStyle = isStrung ? strColors[i] : "rgba(232, 208, 165, 0.45)";
-        ctx.shadowColor = isStrung ? strColors[i] : "rgba(243, 207, 122, 0.45)";
-        ctx.shadowBlur = isStrung ? 12 * glowPulse : 5 * glowPulse;
-        ctx.lineWidth = isStrung ? 2.8 : 1.6;
+        ctx.strokeStyle = "#f3b944";
+        ctx.shadowColor = "#f3b944";
+        ctx.shadowBlur = 12 * glowPulse;
+        ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(sx, innerY);
-        if (!isStrung) {
-          ctx.quadraticCurveTo(sx + (i % 2 === 0 ? 7 : -7), innerY + innerH / 2, sx, innerY + innerH);
-        } else {
-          ctx.lineTo(sx, innerY + innerH);
-        }
+        ctx.lineTo(sx, innerY + innerH);
         ctx.stroke();
         ctx.restore();
 
-        // Small wooden bridge saddle under each string
-        ctx.fillStyle = PALETTE.brass;
+        ctx.fillStyle = PALETTE.brassBright;
         ctx.beginPath();
-        ctx.moveTo(sx - 4, bridgeY + 9);
-        ctx.lineTo(sx, bridgeY - 2);
-        ctx.lineTo(sx + 4, bridgeY + 9);
+        ctx.moveTo(sx - 5, bridgeY + 9);
+        ctx.lineTo(sx, bridgeY - 3);
+        ctx.lineTo(sx + 5, bridgeY + 9);
         ctx.closePath();
         ctx.fill();
+
+        // Introductory Level 1 floating beacon above the Great Loom
+        if (state.mode === "loft" && !state.paused && (!state.hoveredHotspot || state.hoveredHotspot.id !== "great_loom")) {
+          const by = y - 34 + Math.sin(state.time * 3.2) * 3;
+          ctx.fillStyle = "rgba(28, 20, 14, 0.92)";
+          ctx.fillRect(x + w / 2 - 74, by, 148, 22);
+          ctx.strokeStyle = PALETTE.brassBright;
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(x + w / 2 - 74, by, 148, 22);
+          ctx.fillStyle = PALETTE.brassBright;
+          ctx.font = "bold 11.5px 'Segoe UI', system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("Level 1: Click Loom [E]", x + w / 2, by + 15);
+        }
+      } else {
+        for (let i = 0; i < 4; i++) {
+          const sx = innerX + 20 + i * 30;
+          const isStrung = state.flags.loomStrung;
+
+          ctx.save();
+          ctx.strokeStyle = isStrung ? strColors[i] : "rgba(232, 208, 165, 0.45)";
+          ctx.shadowColor = isStrung ? strColors[i] : "rgba(243, 207, 122, 0.45)";
+          ctx.shadowBlur = isStrung ? 12 * glowPulse : 5 * glowPulse;
+          ctx.lineWidth = isStrung ? 2.8 : 1.6;
+          ctx.beginPath();
+          ctx.moveTo(sx, innerY);
+          if (!isStrung) {
+            ctx.quadraticCurveTo(sx + (i % 2 === 0 ? 7 : -7), innerY + innerH / 2, sx, innerY + innerH);
+          } else {
+            ctx.lineTo(sx, innerY + innerH);
+          }
+          ctx.stroke();
+          ctx.restore();
+
+          // Small wooden bridge saddle under each string
+          ctx.fillStyle = PALETTE.brass;
+          ctx.beginPath();
+          ctx.moveTo(sx - 4, bridgeY + 9);
+          ctx.lineTo(sx, bridgeY - 2);
+          ctx.lineTo(sx + 4, bridgeY + 9);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
     }
 
@@ -2622,13 +2845,18 @@
     ctx.fillStyle = PALETTE.brass;
     ctx.font = "bold 11px Georgia, serif";
     ctx.textAlign = "center";
-    ctx.fillText("LOOM PROGRESS", px + 64, py + 18);
+    ctx.fillText(state.level === 1 ? "LEVEL 1 GOAL" : "LOOM PROGRESS", px + 64, py + 18);
 
-    ctx.fillStyle = state.flags.tapestryCompleted ? "#84d198" : PALETTE.parchment;
+    ctx.fillStyle = state.flags.tapestryCompleted || (state.level === 1 && isLoomSolved()) ? "#84d198" : PALETTE.parchment;
     ctx.font = "13px Georgia, serif";
-    const statusText = state.flags.tapestryCompleted
-      ? "G1278 Woven!"
-      : `Parts: ${Math.min(3, readyCount)} / 3`;
+    const statusText =
+      state.level === 1
+        ? isLoomSolved() || state.flags.level1Done
+          ? "1:2 Solved!"
+          : "Tune 1:2 String"
+        : state.flags.tapestryCompleted
+        ? "G1278 Woven!"
+        : `Parts: ${Math.min(3, readyCount)} / 3`;
     ctx.fillText(statusText, px + 64, py + 37);
   }
 
@@ -2719,12 +2947,20 @@
     ctx.fillStyle = PALETTE.brassBright;
     ctx.font = "bold 18px Georgia, serif";
     ctx.textAlign = "left";
-    ctx.fillText("SHUTTLE-WEFT MONOCHORD — HARMONIC TUNING", board.x + 24, board.y + 34);
+    ctx.fillText(
+      state.level === 1
+        ? "LEVEL 1: FIRST THREADS — 1:2 MONOCHORD"
+        : "SHUTTLE-WEFT MONOCHORD — HARMONIC TUNING",
+      board.x + 24,
+      board.y + 34
+    );
 
     ctx.fillStyle = PALETTE.parchment;
     ctx.font = "12px Georgia, serif";
     ctx.fillText(
-      "Drag or click notches (or use Arrow Keys + Space) to slide wooden bridges to the Codex ratios.",
+      state.level === 1
+        ? "One string, two fixed nodes, one movable bridge. Slide the bridge to 1:2 (halfway) to complete Level 1."
+        : "Drag or click notches (or use Arrow Keys + Space) to slide wooden bridges to the Codex ratios.",
       board.x + 24,
       board.y + 54
     );
@@ -2762,25 +2998,28 @@
       ctx.fillText(n.label, nx, 116);
     });
 
-    // Subtle harmonic weft threads connecting tuned strings vertically
-    const tunedCount = LOOM_STRINGS.filter((_, idx) => evaluateBridgeDivision(idx).isMatch).length;
-    if (tunedCount > 0) {
-      ctx.save();
-      ctx.strokeStyle = `rgba(110, 231, 148, ${0.14 + tunedCount * 0.06})`;
-      ctx.lineWidth = 1.5;
-      for (let w = 0; w < tunedCount * 2; w++) {
-        const wx = stringLeft + 34 + w * 46;
-        ctx.beginPath();
-        ctx.moveTo(wx, 146);
-        ctx.lineTo(wx, 330);
-        ctx.stroke();
+    // Subtle harmonic weft threads connecting tuned strings vertically (Level 2 only)
+    const activeStrings = getActiveLoomStrings();
+    if (state.level === 2) {
+      const tunedCount = activeStrings.filter((_, idx) => evaluateBridgeDivision(idx).isMatch).length;
+      if (tunedCount > 0) {
+        ctx.save();
+        ctx.strokeStyle = `rgba(110, 231, 148, ${0.14 + tunedCount * 0.06})`;
+        ctx.lineWidth = 1.5;
+        for (let w = 0; w < tunedCount * 2; w++) {
+          const wx = stringLeft + 34 + w * 46;
+          ctx.beginPath();
+          ctx.moveTo(wx, 146);
+          ctx.lineTo(wx, 330);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
-      ctx.restore();
     }
 
-    // Draw the 4 strings between two fixed nodes
-    for (let i = 0; i < LOOM_STRINGS.length; i++) {
-      const s = LOOM_STRINGS[i];
+    // Draw the active monochord string(s) between two fixed nodes
+    for (let i = 0; i < activeStrings.length; i++) {
+      const s = activeStrings[i];
       const sy = stringYs[i];
       const notchIdx = state.loom.notches[i];
       const evalDiv = evaluateBridgeDivision(i);
@@ -2924,7 +3163,43 @@
       ctx.fillText(badgeText, bx + bw / 2, by + 11.5);
     }
 
-    // Shuttle resting ready or gliding across the weft during weaving
+    if (state.level === 1) {
+      // Simple Level 1 Tutorial & Status Card inside the board
+      ctx.fillStyle = "rgba(31, 21, 14, 0.92)";
+      ctx.fillRect(board.x + 150, 286, 495, 62);
+      ctx.strokeStyle = solved ? "#6ee794" : PALETTE.brass;
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(board.x + 150, 286, 495, 62);
+
+      ctx.fillStyle = PALETTE.brassBright;
+      ctx.font = "bold 12px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("HOW TO PLAY — LEVEL 1: FIRST THREADS", board.x + 166, 306);
+
+      ctx.fillStyle = PALETTE.parchment;
+      ctx.font = "12px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("1. Drag the wooden bridge, click any notch, or press Left / Right Arrow keys.", board.x + 166, 324);
+      ctx.fillText("2. Divide the string at 1:2 (halfway between the fixed nodes) to turn it GREEN.", board.x + 166, 340);
+
+      // Level 1 status banner at bottom of board
+      const statusBox = { x: board.x + board.w / 2 - 165, y: board.y + board.h - 54, w: 330, h: 38 };
+      ctx.fillStyle = solved ? "#1f472c" : "#241911";
+      ctx.fillRect(statusBox.x, statusBox.y, statusBox.w, statusBox.h);
+      ctx.strokeStyle = solved ? "#6ee794" : "#6c4e33";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(statusBox.x, statusBox.y, statusBox.w, statusBox.h);
+      ctx.fillStyle = solved ? "#b8f9cb" : "#e3d4b7";
+      ctx.font = "bold 13.5px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        solved ? "1:2 Ratio Achieved! Completing Level 1..." : "Target: Move Bridge to 1:2 (Halfway)",
+        statusBox.x + statusBox.w / 2,
+        statusBox.y + 24
+      );
+      return;
+    }
+
+    // Shuttle resting ready or gliding across the weft during weaving (Level 2)
     const shuttleX = state.loom.weaving
       ? stringLeft + Math.abs(Math.sin(state.loom.weaveProgress * Math.PI * 5)) * stringLen
       : board.x + 88;
@@ -2942,7 +3217,7 @@
     ctx.fillRect(shuttleX - 9, shuttleY - 2.5, 18, 5);
     ctx.restore();
 
-    // Weave Tapestry Button
+    // Weave Tapestry Button (Level 2)
     const weaveBtn = { x: board.x + board.w / 2 - 115, y: board.y + board.h - 54, w: 230, h: 38 };
     ctx.fillStyle = solved ? "#2d5a3b" : "#241911";
     ctx.fillRect(weaveBtn.x, weaveBtn.y, weaveBtn.w, weaveBtn.h);
@@ -3058,14 +3333,67 @@
     );
 
     ctx.fillStyle = "#3a291a";
-    ctx.fillRect(cx - 115, 326, 230, 44);
+    ctx.fillRect(cx - 190, 326, 380, 44);
     ctx.strokeStyle = PALETTE.brassBright;
     ctx.lineWidth = 1.8;
-    ctx.strokeRect(cx - 115, 326, 230, 44);
+    ctx.strokeRect(cx - 190, 326, 380, 44);
 
     ctx.fillStyle = PALETTE.brassBright;
     ctx.font = "bold 16px Georgia, serif";
-    ctx.fillText("Enter the Loft [Click / Space]", cx, 354);
+    ctx.fillText("Start Level 1: First Threads [Click / Space]", cx, 354);
+  }
+
+  function drawLevel1CompleteOverlay() {
+    ctx.fillStyle = "rgba(10, 7, 5, 0.78)";
+    ctx.fillRect(0, 0, CANVAS_W, 468);
+
+    const cx = CANVAS_W / 2;
+    ctx.fillStyle = "rgba(28, 20, 14, 0.96)";
+    ctx.fillRect(cx - 245, 114, 490, 292);
+    ctx.strokeStyle = "#6ee794";
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(cx - 245, 114, 490, 292);
+
+    ctx.fillStyle = "#94f2b1";
+    ctx.font = "bold 12px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("LEVEL 1 COMPLETE", cx, 148);
+
+    ctx.fillStyle = PALETTE.brassBright;
+    ctx.font = "bold 26px Georgia, serif";
+    ctx.fillText("First Threads Tuned!", cx, 184);
+
+    ctx.fillStyle = PALETTE.parchment;
+    ctx.font = "14px 'Segoe UI', system-ui, sans-serif";
+    drawWrappedText(
+      "You divided the single monochord into 1:2 (Octave · 440Hz), doubling its pitch cleanly. Now the full weaving loft awakens for Level 2!",
+      cx - 195,
+      224,
+      390,
+      22
+    );
+
+    ctx.fillStyle = "#f3cf7a";
+    ctx.font = "bold 14px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(`Score: ${state.score}  ·  Time: ${formatTimer(state.elapsedTime)}`, cx, 304);
+
+    // Continue & Replay buttons
+    ctx.fillStyle = "#244a30";
+    ctx.fillRect(300, 342, 180, 42);
+    ctx.strokeStyle = "#6ee794";
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(300, 342, 180, 42);
+
+    ctx.fillStyle = "#3b2a1c";
+    ctx.fillRect(496, 342, 164, 42);
+    ctx.strokeStyle = PALETTE.brass;
+    ctx.strokeRect(496, 342, 164, 42);
+
+    ctx.fillStyle = "#ecfff1";
+    ctx.font = "bold 14px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("Continue to Level 2", 390, 368);
+    ctx.fillStyle = PALETTE.parchment;
+    ctx.fillText("Replay Level 1", 578, 368);
   }
 
   function drawEpilogueOverlay() {
