@@ -11,6 +11,8 @@
   const CANVAS_W = 960;
   const CANVAS_H = 540;
   const FLOOR_BOUNDS = { minX: 74, maxX: 886, minY: 326, maxY: 452 };
+  const PLAYER_FOOT_RADIUS = 6;
+  const BRIDGE_HALF_RATIO = 0.016;
 
   // Solid obstacles inside the walkable floor (desk legs, loom plinth, wool basket)
   const OBSTACLES = [
@@ -431,6 +433,8 @@
         notches: [4, 0, 3, 2],
         bridgeRatios: [1.0, 1 / 3, 0.75, 2 / 3],
         vibrations: [0, 0, 0, 0],
+        blockedFlash: [0, 0, 0, 0],
+        hitFlash: [0, 0, 0, 0],
         activeString: 0,
         draggingString: -1,
         hoverString: -1,
@@ -785,6 +789,19 @@
     syncHUD();
   }
 
+  function resetLoomBridges(notches, bridgeRatios) {
+    state.loom.weaving = false;
+    state.loom.weaveProgress = 0;
+    state.loom.notches = notches.slice();
+    state.loom.bridgeRatios = bridgeRatios.slice();
+    state.loom.vibrations = [0, 0, 0, 0];
+    state.loom.blockedFlash = [0, 0, 0, 0];
+    state.loom.hitFlash = [0, 0, 0, 0];
+    state.loom.activeString = 0;
+    state.loom.draggingString = -1;
+    state.scoredStrings = [false, false, false, false];
+  }
+
   function advanceToLevel2() {
     state.level = 2;
     state.mode = "loft";
@@ -793,12 +810,7 @@
     state.level2CompleteTimer = 0;
     state.barrierTime = 0;
     state.barrierHitCooldown = 0;
-    state.loom.notches = [4, 1, 3, 2]; // String I at 1:1, String II at 1:2 (off targets 1:3 & 2:3)
-    state.loom.bridgeRatios = [1.0, 0.5, 0.75, 2 / 3];
-    state.loom.vibrations = [0, 0, 0, 0];
-    state.loom.activeString = 0;
-    state.loom.draggingString = -1;
-    state.scoredStrings = [false, false, false, false];
+    resetLoomBridges([4, 1, 3, 2], [1.0, 0.5, 0.75, 2 / 3]); // String I at 1:1, String II at 1:2 (off targets 1:3 & 2:3)
     helpers.say(
       "Level 2: Colorful Barriers",
       "A few tangled warp threads awaken on the Great Loom! Click it (or press E) to tackle the 1:3 & 2:3 barrier puzzle."
@@ -814,12 +826,7 @@
     state.tangledTime = 0;
     state.playerHitCooldown = 0;
     state.barrierHitCooldown = 0;
-    state.loom.notches = [4, 0, 3, 2];
-    state.loom.bridgeRatios = [1.0, 1 / 3, 0.75, 2 / 3];
-    state.loom.vibrations = [0, 0, 0, 0];
-    state.loom.activeString = 0;
-    state.loom.draggingString = -1;
-    state.scoredStrings = [false, false, false, false];
+    resetLoomBridges([4, 0, 3, 2], [1.0, 1 / 3, 0.75, 2 / 3]);
     helpers.say(
       "Level 3: Tangled Warp",
       "Active tangled warp threads patrol the loft! Time your movement to gather all threads and tune the 4-string loom."
@@ -839,14 +846,7 @@
     state.shiftTime = 0;
     state.lastShiftIdx = 0;
     state.playerHitCooldown = 0;
-    state.loom.weaving = false;
-    state.loom.weaveProgress = 0;
-    state.loom.notches = [6, 6, 6, 6]; // All start at 1:1 on 7-notch Level 4 board
-    state.loom.bridgeRatios = [1.0, 1.0, 1.0, 1.0];
-    state.loom.vibrations = [0, 0, 0, 0];
-    state.loom.activeString = 0;
-    state.loom.draggingString = -1;
-    state.scoredStrings = [false, false, false, false];
+    resetLoomBridges([6, 6, 6, 6], [1.0, 1.0, 1.0, 1.0]); // All start at 1:1 on 7-notch Level 4 board
     helpers.say(
       "Level 4: The Shifting Loom",
       "A final challenge! Approach the Great Loom (avoiding fast warp knots) to master The Shifting Loom."
@@ -872,14 +872,7 @@
     state.player.vx = 0;
     state.player.vy = 0;
     state.player.target = null;
-    state.loom.weaving = false;
-    state.loom.weaveProgress = 0;
-    state.loom.notches = [6, 6, 6, 6];
-    state.loom.bridgeRatios = [1.0, 1.0, 1.0, 1.0];
-    state.loom.vibrations = [0, 0, 0, 0];
-    state.loom.activeString = 0;
-    state.loom.draggingString = -1;
-    state.scoredStrings = [false, false, false, false];
+    resetLoomBridges([6, 6, 6, 6], [1.0, 1.0, 1.0, 1.0]);
     helpers.say(
       "Level 5: Master of the Monochord",
       "Welcome to the Grand Weaving Loft! Cross the patrolling tangled warps to reach the Loom and complete all 3 ratio objectives."
@@ -1277,11 +1270,27 @@
     };
   }
 
-  function isRatioInActiveBarrier(ratio) {
-    if ((state.level !== 2 && state.level !== 4 && state.level !== 5) || state.mode !== "loom") return false;
+  function getActiveBarrierAtRatio(ratio) {
+    if ((state.level !== 2 && state.level !== 4 && state.level !== 5) || state.mode !== "loom") return null;
     const b = getBarrierState();
-    if (!b.armed) return false;
-    return b.zones.some((z) => ratio >= z.minRatio && ratio <= z.maxRatio);
+    if (!b.armed) return null;
+    for (const z of b.zones) {
+      if (ratio + BRIDGE_HALF_RATIO >= z.minRatio && ratio - BRIDGE_HALF_RATIO <= z.maxRatio) {
+        return {
+          kind: "barrier",
+          barrier: b,
+          label: b.phase.name,
+          minRatio: z.minRatio,
+          maxRatio: z.maxRatio,
+          color: b.phase.color,
+        };
+      }
+    }
+    return null;
+  }
+
+  function isRatioInActiveBarrier(ratio) {
+    return !!getActiveBarrierAtRatio(ratio);
   }
 
   // Levels 3-5 periodic moving tangled warp obstacles (Loft & Monochord)
@@ -1414,11 +1423,66 @@
   function isPointBlockedByL3Obstacle(stringIdx, ratio) {
     const obs = getLevel3LoomObstacles();
     for (const ob of obs) {
-      if (ob.armed && ob.strings.includes(stringIdx) && ratio >= ob.minRatio && ratio <= ob.maxRatio) {
+      if (
+        ob.armed &&
+        ob.strings.includes(stringIdx) &&
+        ratio + BRIDGE_HALF_RATIO >= ob.minRatio &&
+        ratio - BRIDGE_HALF_RATIO <= ob.maxRatio
+      ) {
         return ob;
       }
     }
     return null;
+  }
+
+  function getBridgeHazardAt(stringIdx, ratio) {
+    const barrierHit = getActiveBarrierAtRatio(ratio);
+    if (barrierHit) return barrierHit;
+    const ob = isPointBlockedByL3Obstacle(stringIdx, ratio);
+    if (ob) {
+      return {
+        kind: "tangled",
+        obstacle: ob,
+        label: ob.label,
+        minRatio: ob.minRatio,
+        maxRatio: ob.maxRatio,
+        color: ob.color,
+      };
+    }
+    return null;
+  }
+
+  function findBridgePathCollision(stringIdx, fromRatio, toRatio) {
+    const delta = toRatio - fromRatio;
+    const steps = Math.max(8, Math.ceil(Math.abs(delta) / 0.015));
+    let lastSafeRatio = fromRatio;
+    for (let s = 1; s <= steps; s++) {
+      const r = fromRatio + (delta * s) / steps;
+      const hit = getBridgeHazardAt(stringIdx, r);
+      if (hit) {
+        return { blocked: true, hazard: hit, lastSafeRatio };
+      }
+      lastSafeRatio = r;
+    }
+    return { blocked: false, hazard: null, lastSafeRatio: toRatio };
+  }
+
+  function pickSafeFallbackNotch(stringIdx, currentNotchIdx) {
+    const notches = getActiveNotches();
+    const order = [];
+    for (let offset = 0; offset < notches.length; offset++) {
+      if (currentNotchIdx + offset < notches.length) order.push(currentNotchIdx + offset);
+      if (offset > 0 && currentNotchIdx - offset >= 0) order.push(currentNotchIdx - offset);
+    }
+    for (const cand of order) {
+      if (!getBridgeHazardAt(stringIdx, notches[cand].ratio)) {
+        return cand;
+      }
+    }
+    if (state.level === 2 || state.level === 4 || state.level === 5) {
+      return Math.min(notches.length - 1, getBarrierState().phase.safeNotch);
+    }
+    return notches.length - 1;
   }
 
   function evaluateBridgeDivision(idx) {
@@ -1719,25 +1783,22 @@
       }
       if (Math.abs(pos.y - sy) <= 22 && pos.x >= stringLeft - 14 && pos.x <= stringRight + 14) {
         state.loom.activeString = i;
+        const fromRatio =
+          state.loom.bridgeRatios && typeof state.loom.bridgeRatios[i] === "number"
+            ? state.loom.bridgeRatios[i]
+            : notches[state.loom.notches[i]].ratio;
         const clampedRatio = Math.max(minRatio, Math.min(1.0, (pos.x - stringLeft) / stringLen));
         const bestNotch = nearestNotchForX(pos.x, stringLeft, stringLen);
         const notchRatio = notches[bestNotch].ratio;
-        if (
-          isRatioInActiveBarrier(clampedRatio) ||
-          isRatioInActiveBarrier(notchRatio) ||
-          isPointBlockedByL3Obstacle(i, clampedRatio) ||
-          isPointBlockedByL3Obstacle(i, notchRatio)
-        ) {
+        const path = findBridgePathCollision(i, fromRatio, clampedRatio);
+        const endHazard = getBridgeHazardAt(i, notchRatio);
+        const blocked = path.hazard || endHazard;
+        if (blocked) {
+          if (state.loom.blockedFlash) state.loom.blockedFlash[i] = 0.35;
           audio.playPluck(155, 0.28, 0.12);
           helpers.say(
-            state.level === 2
-              ? "Barrier Active!"
-              : state.level === 5
-                ? "Master Hazard Active!"
-                : state.level === 4
-                  ? "Shifting Hazard Active!"
-                  : "Tangled Snare Active!",
-            "That zone is blocked by an active thread hazard. Time your move!"
+            blocked.kind === "barrier" ? `${blocked.label} Blocking Path!` : `${blocked.label} Active!`,
+            "Cannot move bridge through an active barrier or tangled warp thread!"
           );
           return;
         }
@@ -1849,15 +1910,23 @@
       if (state.loom.draggingString >= 0) {
         const idx = state.loom.draggingString;
         const notches = getActiveNotches();
+        const fromRatio =
+          state.loom.bridgeRatios && typeof state.loom.bridgeRatios[idx] === "number"
+            ? state.loom.bridgeRatios[idx]
+            : notches[state.loom.notches[idx]].ratio;
         const clampedRatio = Math.max(notches[0].ratio, Math.min(1.0, (pos.x - stringLeft) / stringLen));
-        const bestNotch = nearestNotchForX(pos.x, stringLeft, stringLen);
+        const path = findBridgePathCollision(idx, fromRatio, clampedRatio);
+        const allowedRatio = path.blocked ? path.lastSafeRatio : clampedRatio;
+        const allowedX = stringLeft + allowedRatio * stringLen;
+        const bestNotch = nearestNotchForX(allowedX, stringLeft, stringLen);
         const notchRatio = notches[bestNotch].ratio;
-        const blockedL2 = isRatioInActiveBarrier(clampedRatio) || isRatioInActiveBarrier(notchRatio);
-        const blockedL3 =
-          isPointBlockedByL3Obstacle(idx, clampedRatio) || isPointBlockedByL3Obstacle(idx, notchRatio);
-        if (!blockedL2 && !blockedL3) {
-          state.loom.bridgeRatios[idx] = clampedRatio;
-          if (bestNotch !== state.loom.notches[idx]) {
+
+        if (path.blocked && state.loom.blockedFlash) {
+          state.loom.blockedFlash[idx] = 0.22;
+        }
+        if (!getBridgeHazardAt(idx, allowedRatio)) {
+          state.loom.bridgeRatios[idx] = allowedRatio;
+          if (!getBridgeHazardAt(idx, notchRatio) && bestNotch !== state.loom.notches[idx]) {
             state.loom.notches[idx] = bestNotch;
             pluckLoomString(idx);
           }
@@ -2044,22 +2113,28 @@
         state.loom.activeString = (state.loom.activeString + 1) % maxStrings;
       } else if (key === "arrowleft" || key === "a") {
         const s = state.loom.activeString;
-        const nextNotch = Math.max(0, state.loom.notches[s] - 1);
+        const curNotch = state.loom.notches[s];
+        const nextNotch = Math.max(0, curNotch - 1);
         const nr = notches[nextNotch].ratio;
-        if (!isRatioInActiveBarrier(nr) && !isPointBlockedByL3Obstacle(s, nr)) {
+        const path = findBridgePathCollision(s, notches[curNotch].ratio, nr);
+        if (nextNotch !== curNotch && !path.blocked && !getBridgeHazardAt(s, nr)) {
           state.loom.notches[s] = nextNotch;
           pluckLoomString(s);
         } else {
+          if (state.loom.blockedFlash) state.loom.blockedFlash[s] = 0.32;
           audio.playPluck(155, 0.25, 0.12);
         }
       } else if (key === "arrowright" || key === "d") {
         const s = state.loom.activeString;
-        const nextNotch = Math.min(notches.length - 1, state.loom.notches[s] + 1);
+        const curNotch = state.loom.notches[s];
+        const nextNotch = Math.min(notches.length - 1, curNotch + 1);
         const nr = notches[nextNotch].ratio;
-        if (!isRatioInActiveBarrier(nr) && !isPointBlockedByL3Obstacle(s, nr)) {
+        const path = findBridgePathCollision(s, notches[curNotch].ratio, nr);
+        if (nextNotch !== curNotch && !path.blocked && !getBridgeHazardAt(s, nr)) {
           state.loom.notches[s] = nextNotch;
           pluckLoomString(s);
         } else {
+          if (state.loom.blockedFlash) state.loom.blockedFlash[s] = 0.32;
           audio.playPluck(155, 0.25, 0.12);
         }
       } else if (key === " " || key === "e") {
@@ -2139,20 +2214,100 @@
   function clampToFloor(x, y) {
     let cx = Math.max(FLOOR_BOUNDS.minX, Math.min(FLOOR_BOUNDS.maxX, x));
     let cy = Math.max(FLOOR_BOUNDS.minY, Math.min(FLOOR_BOUNDS.maxY, y));
+    const r = PLAYER_FOOT_RADIUS;
     for (const box of OBSTACLES) {
-      if (cx > box.x && cx < box.x + box.w && cy > box.y && cy < box.y + box.h) {
-        const dTop = Math.abs(cy - box.y);
-        const dBottom = Math.abs(box.y + box.h - cy);
-        const dLeft = Math.abs(cx - box.x);
-        const dRight = Math.abs(box.x + box.w - cx);
+      const left = box.x - r;
+      const right = box.x + box.w + r;
+      const top = box.y - r;
+      const bottom = box.y + box.h + r;
+      if (cx > left && cx < right && cy > top && cy < bottom) {
+        const dTop = Math.abs(cy - top);
+        const dBottom = Math.abs(bottom - cy);
+        const dLeft = Math.abs(cx - left);
+        const dRight = Math.abs(right - cx);
         const min = Math.min(dTop, dBottom, dLeft, dRight);
-        if (min === dBottom) cy = box.y + box.h;
-        else if (min === dTop) cy = box.y;
-        else if (min === dLeft) cx = box.x;
-        else cx = box.x + box.w;
+        if (min === dBottom) cy = bottom;
+        else if (min === dTop) cy = top;
+        else if (min === dLeft) cx = left;
+        else cx = right;
       }
     }
     return { x: cx, y: cy };
+  }
+
+  function resolveActiveBridgeCollisions(dt) {
+    state.barrierHitCooldown = Math.max(0, state.barrierHitCooldown - dt);
+    if (state.barrierHitCooldown > 0) return false;
+
+    const activeStrings = getActiveLoomStrings();
+    const notches = getActiveNotches();
+    for (let i = 0; i < activeStrings.length; i++) {
+      const ratioNow = state.loom.bridgeRatios[i];
+      const notchIdx = Math.min(notches.length - 1, Math.max(0, state.loom.notches[i]));
+      const notchRatio = notches[notchIdx].ratio;
+      const hit = getBridgeHazardAt(i, ratioNow) || getBridgeHazardAt(i, notchRatio);
+      if (!hit) continue;
+
+      const safeNotch = pickSafeFallbackNotch(i, notchIdx);
+      state.barrierHitCooldown = 0.95;
+      state.loom.draggingString = -1;
+      state.loom.notches[i] = safeNotch;
+      state.loom.bridgeRatios[i] = notches[safeNotch].ratio;
+      state.loom.vibrations[i] = 1.0;
+      if (state.loom.hitFlash) state.loom.hitFlash[i] = 0.75;
+      state.lives = Math.max(0, state.lives - 1);
+      state.score = Math.max(0, state.score - 40);
+      audio.playPluck(138.59, 0.5, 0.2);
+
+      if (state.lives <= 0) {
+        state.mode = "gameover";
+        helpers.say(
+          hit.kind === "barrier" ? "Phase Barrier Shatter" : "Tangled Snare!",
+          hit.kind === "barrier"
+            ? "Too many color barrier strikes unraveled the warp threads!"
+            : "The tangled warp knots snapped your monochord strings!"
+        );
+        return true;
+      }
+      helpers.say(
+        `${hit.label} Hit (-1 Life)`,
+        `Bridge ${i + 1} knocked clear into a safe pocket (${state.lives} ${state.lives === 1 ? "life" : "lives"} left).`
+      );
+      return false;
+    }
+    return false;
+  }
+
+  function checkLoftObstacleCollisions(p) {
+    if (state.level < 3 || state.playerHitCooldown > 0) return;
+    const loftObs = getLevel3LoftObstacles();
+    for (const ob of loftObs) {
+      const dist = Math.hypot(p.x - ob.x, p.y - ob.y);
+      if (dist < ob.r + 11) {
+        state.playerHitCooldown = 1.1;
+        p.target = null;
+        p.vx = 0;
+        p.vy = 0;
+        const nx = dist > 0.01 ? (p.x - ob.x) / dist : p.x >= ob.x ? 1 : -1;
+        const ny = dist > 0.01 ? (p.y - ob.y) / dist : 0;
+        const pushed = clampToFloor(p.x + nx * 32, p.y + ny * 32);
+        p.x = pushed.x;
+        p.y = pushed.y;
+        state.lives = Math.max(0, state.lives - 1);
+        state.score = Math.max(0, state.score - 30);
+        audio.playPluck(138.59, 0.45, 0.18);
+        if (state.lives <= 0) {
+          state.mode = "gameover";
+          helpers.say("Tangled Snare!", "Caught by the moving warp threads in the loft!");
+          return;
+        }
+        helpers.say(
+          "Tangled Warp Snare (-1 Life)",
+          `Avoid the moving warp knots on the floor! (${state.lives} ${state.lives === 1 ? "life" : "lives"} remaining)`
+        );
+        break;
+      }
+    }
   }
 
   function update(dt) {
@@ -2208,6 +2363,12 @@
       const activeCount = getActiveLoomStrings().length;
       for (let i = 0; i < activeCount; i++) {
         state.loom.vibrations[i] = Math.max(0, state.loom.vibrations[i] - dt * 1.1);
+        if (state.loom.blockedFlash) {
+          state.loom.blockedFlash[i] = Math.max(0, state.loom.blockedFlash[i] - dt);
+        }
+        if (state.loom.hitFlash) {
+          state.loom.hitFlash[i] = Math.max(0, state.loom.hitFlash[i] - dt);
+        }
         if (state.loom.draggingString !== i) {
           const idx = Math.min(notches.length - 1, Math.max(0, state.loom.notches[i]));
           const targetRatio = notches[idx].ratio;
@@ -2234,42 +2395,13 @@
       // Level 2: Cycling Colorful Barriers & 1:3 / 2:3 Fast Bridge Repositioning
       if (state.level === 2 && !state.flags.level2Done) {
         state.barrierTime += dt;
-        state.barrierHitCooldown = Math.max(0, state.barrierHitCooldown - dt);
-        const b = getBarrierState();
-
-        if (b.armed && state.barrierHitCooldown <= 0) {
-          for (let i = 0; i < LEVEL2_STRINGS.length; i++) {
-            const ratioNow = state.loom.bridgeRatios[i];
-            const notchRatio = MONOCHORD_NOTCHES[state.loom.notches[i]].ratio;
-            if (isRatioInActiveBarrier(ratioNow) || isRatioInActiveBarrier(notchRatio)) {
-              state.barrierHitCooldown = 0.85;
-              state.loom.draggingString = -1;
-              state.loom.notches[i] = b.phase.safeNotch;
-              state.loom.bridgeRatios[i] = MONOCHORD_NOTCHES[b.phase.safeNotch].ratio;
-              state.loom.vibrations[i] = 1.0;
-              state.lives = Math.max(0, state.lives - 1);
-              state.score = Math.max(0, state.score - 40);
-              audio.playPluck(138.59, 0.5, 0.2);
-
-              if (state.lives <= 0) {
-                state.mode = "gameover";
-                helpers.say("Barrier Shatter", "Too many barrier hits unraveled the warp threads!");
-                return;
-              }
-              helpers.say(
-                `${b.phase.name} Hit (-1 Life)`,
-                `Bridge ${i + 1} knocked clear! Reposition bridges quickly before barriers arm (${state.lives} ${state.lives === 1 ? "life" : "lives"} left).`
-              );
-              break;
-            }
-          }
-        }
+        if (resolveActiveBridgeCollisions(dt)) return;
 
         const safeSolved =
           isLoomSolved() &&
           state.loom.draggingString === -1 &&
-          !isRatioInActiveBarrier(state.loom.bridgeRatios[0]) &&
-          !isRatioInActiveBarrier(state.loom.bridgeRatios[1]);
+          !getBridgeHazardAt(0, state.loom.bridgeRatios[0]) &&
+          !getBridgeHazardAt(1, state.loom.bridgeRatios[1]);
 
         if (safeSolved) {
           state.level2CompleteTimer += dt;
@@ -2291,41 +2423,12 @@
 
       // Level 3: Periodic Moving Tangled Warp Obstacles on the 4-String Monochord
       if (state.level === 3 && !state.loom.weaving && !state.flags.tapestryCompleted) {
-        state.barrierHitCooldown = Math.max(0, state.barrierHitCooldown - dt);
-        if (state.barrierHitCooldown <= 0) {
-          for (let i = 0; i < LOOM_STRINGS.length; i++) {
-            const r = state.loom.bridgeRatios[i];
-            const hitOb = isPointBlockedByL3Obstacle(i, r);
-            if (hitOb) {
-              state.barrierHitCooldown = 0.95;
-              state.loom.draggingString = -1;
-              const safeNotch = hitOb.id === "sweep_knot" ? 4 : 0; // push to 1:1 or 1:3
-              state.loom.notches[i] = safeNotch;
-              state.loom.bridgeRatios[i] = MONOCHORD_NOTCHES[safeNotch].ratio;
-              state.loom.vibrations[i] = 1.0;
-              state.lives = Math.max(0, state.lives - 1);
-              state.score = Math.max(0, state.score - 40);
-              audio.playPluck(138.59, 0.5, 0.2);
-
-              if (state.lives <= 0) {
-                state.mode = "gameover";
-                helpers.say("Tangled Snare!", "The tangled warp knots snapped your strings!");
-                return;
-              }
-              helpers.say(
-                "Tangled Snare Hit (-1 Life)",
-                `Bridge ${i + 1} snagged by moving warp! Time your moves carefully (${state.lives} ${state.lives === 1 ? "life" : "lives"} left).`
-              );
-              break;
-            }
-          }
-        }
+        if (resolveActiveBridgeCollisions(dt)) return;
       }
 
       // Levels 4 & 5: Faster Red/Amber/Cyan Barriers + Moving Tangled Knots (+ Shifting Targets in L4)
       if ((state.level === 4 || state.level === 5) && !state.loom.weaving && !state.flags.tapestryCompleted) {
         state.barrierTime += dt;
-        state.barrierHitCooldown = Math.max(0, state.barrierHitCooldown - dt);
 
         if (state.level === 4) {
           state.shiftTime += dt;
@@ -2341,70 +2444,7 @@
           }
         }
 
-        const b = getBarrierState();
-        if (b.armed && state.barrierHitCooldown <= 0) {
-          for (let i = 0; i < LEVEL4_BASE_STRINGS.length; i++) {
-            const ratioNow = state.loom.bridgeRatios[i];
-            const notchRatio = LEVEL4_NOTCHES[Math.min(LEVEL4_NOTCHES.length - 1, state.loom.notches[i])].ratio;
-            if (isRatioInActiveBarrier(ratioNow) || isRatioInActiveBarrier(notchRatio)) {
-              state.barrierHitCooldown = 0.95;
-              state.loom.draggingString = -1;
-              state.loom.notches[i] = b.phase.safeNotch;
-              state.loom.bridgeRatios[i] = LEVEL4_NOTCHES[b.phase.safeNotch].ratio;
-              state.loom.vibrations[i] = 1.0;
-              state.lives = Math.max(0, state.lives - 1);
-              state.score = Math.max(0, state.score - 40);
-              audio.playPluck(138.59, 0.5, 0.2);
-
-              if (state.lives <= 0) {
-                state.mode = "gameover";
-                helpers.say("Phase Barrier Shatter", "Fast phase barrier strikes unraveled the loom threads!");
-                return;
-              }
-              helpers.say(
-                `${b.phase.name} Hit (-1 Life)`,
-                `Bridge ${i + 1} knocked into safe pocket (${state.lives} ${state.lives === 1 ? "life" : "lives"} left).`
-              );
-              break;
-            }
-          }
-        }
-
-        if (state.barrierHitCooldown <= 0) {
-          for (let i = 0; i < LEVEL4_BASE_STRINGS.length; i++) {
-            const r = state.loom.bridgeRatios[i];
-            const hitOb = isPointBlockedByL3Obstacle(i, r);
-            if (hitOb) {
-              state.barrierHitCooldown = 0.95;
-              state.loom.draggingString = -1;
-              let safeNotch = b.phase.safeNotch;
-              for (const cand of [b.phase.safeNotch, 3, 2, 4, 0, 5, 6]) {
-                const cr = LEVEL4_NOTCHES[cand].ratio;
-                if (!isRatioInActiveBarrier(cr) && (cr < hitOb.minRatio || cr > hitOb.maxRatio)) {
-                  safeNotch = cand;
-                  break;
-                }
-              }
-              state.loom.notches[i] = safeNotch;
-              state.loom.bridgeRatios[i] = LEVEL4_NOTCHES[safeNotch].ratio;
-              state.loom.vibrations[i] = 1.0;
-              state.lives = Math.max(0, state.lives - 1);
-              state.score = Math.max(0, state.score - 40);
-              audio.playPluck(138.59, 0.5, 0.2);
-
-              if (state.lives <= 0) {
-                state.mode = "gameover";
-                helpers.say("Loom Knot Snare", "The tangled warp knots snapped your strings!");
-                return;
-              }
-              helpers.say(
-                "Tangled Obstacle Hit (-1 Life)",
-                `Bridge ${i + 1} struck by warp knot! Watch safe windows (${state.lives} ${state.lives === 1 ? "life" : "lives"} left).`
-              );
-              break;
-            }
-          }
-        }
+        if (resolveActiveBridgeCollisions(dt)) return;
       }
 
       if (state.loom.weaving) {
@@ -2569,34 +2609,7 @@
     }
 
     // Levels 3-5: Periodic moving tangled warp obstacles on the loft floor
-    if (state.level >= 3 && state.playerHitCooldown <= 0) {
-      const loftObs = getLevel3LoftObstacles();
-      for (const ob of loftObs) {
-        if (Math.hypot(p.x - ob.x, p.y - ob.y) < ob.r + 11) {
-          state.playerHitCooldown = 1.1;
-          p.target = null;
-          p.vx = 0;
-          p.vy = 0;
-          const pushDir = p.x >= ob.x ? 1 : -1;
-          const pushed = clampToFloor(p.x + pushDir * 30, p.y);
-          p.x = pushed.x;
-          p.y = pushed.y;
-          state.lives = Math.max(0, state.lives - 1);
-          state.score = Math.max(0, state.score - 30);
-          audio.playPluck(138.59, 0.45, 0.18);
-          if (state.lives <= 0) {
-            state.mode = "gameover";
-            helpers.say("Tangled Snare!", "Caught by the moving warp threads in the loft!");
-            return;
-          }
-          helpers.say(
-            "Tangled Warp Snare (-1 Life)",
-            `Avoid the moving warp knots on the floor! (${state.lives} ${state.lives === 1 ? "life" : "lives"} remaining)`
-          );
-          break;
-        }
-      }
-    }
+    checkLoftObstacleCollisions(p);
   }
 
   // ------------------------------------------------------------------------
@@ -4465,7 +4478,18 @@
         }
       }
 
-      // Movable Carved Wooden Bridge with Green (Correct) / Red (Incorrect) Feedback
+      // Movable Carved Wooden Bridge with Green (Correct) / Red (Incorrect) & Collision Flash Feedback
+      const isBlockedFlash = state.loom.blockedFlash && state.loom.blockedFlash[i] > 0;
+      const isHitFlash = state.loom.hitFlash && state.loom.hitFlash[i] > 0;
+      if (isBlockedFlash || isHitFlash) {
+        ctx.save();
+        ctx.strokeStyle = isHitFlash ? "#ff524c" : "#f3cf7a";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(bridgeX, sy + 2, 20, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
       ctx.strokeStyle = inTune ? "rgba(110, 231, 148, 0.72)" : "rgba(224, 90, 82, 0.68)";
       ctx.lineWidth = isDragging || isHovered ? 2.2 : 1.4;
       ctx.beginPath();
