@@ -282,13 +282,15 @@
   function createInitialState() {
     return {
       mode: "title", // 'title' | 'loft' | 'loom' | 'level1_complete' | 'level2_complete' | 'epilogue' | 'gameover'
-      level: 1, // 1 = First Threads, 2 = Colorful Barriers, 3 = Harmonic Tapestry
+      level: 1, // 1 = First Threads, 2 = Colorful Barriers, 3 = Tangled Warp
       time: 0,
       elapsedTime: 0,
       level1CompleteTimer: 0,
       level2CompleteTimer: 0,
       barrierTime: 0,
       barrierHitCooldown: 0,
+      tangledTime: 0,
+      playerHitCooldown: 0,
       paused: false,
       lives: 3,
       maxLives: 3,
@@ -695,6 +697,9 @@
     state.mode = "loft";
     state.flags.level2Done = true;
     state.level2CompleteTimer = 0;
+    state.tangledTime = 0;
+    state.playerHitCooldown = 0;
+    state.barrierHitCooldown = 0;
     state.loom.notches = [4, 0, 3, 2];
     state.loom.bridgeRatios = [1.0, 1 / 3, 0.75, 2 / 3];
     state.loom.vibrations = [0, 0, 0, 0];
@@ -702,8 +707,8 @@
     state.loom.draggingString = -1;
     state.scoredStrings = [false, false, false, false];
     helpers.say(
-      "Level 3: Harmonic Tapestry",
-      "The entire workshop opens! Gather the Tuning Fork, Indigo Shuttle, Saffron Skein, and Brass Bridge to weave Tapestry G1278."
+      "Level 3: Tangled Warp",
+      "Active tangled warp threads patrol the loft! Time your movement to gather all threads and tune the 4-string loom."
     );
     syncHUD();
   }
@@ -740,7 +745,7 @@
     } else if (state.level === 2) {
       level = "2 · Colorful Barriers";
     } else if (state.level === 3) {
-      level = "3 · Harmonic Loom";
+      level = "3 · Tangled Warp";
     }
 
     let objective = "Inspect the Drafting Desk";
@@ -985,6 +990,78 @@
     return ratio >= b.phase.minRatio && ratio <= b.phase.maxRatio;
   }
 
+  // Level 3 periodic moving tangled warp obstacles (Loft & Monochord)
+  function getLevel3LoftObstacles() {
+    if (state.level !== 3 || state.flags.tapestryCompleted || state.flags.loomStrung) return [];
+    const t = state.tangledTime;
+    return [
+      {
+        id: "left_snare",
+        x: 328,
+        y: 390 + Math.sin(t * 1.55) * 48,
+        r: 15,
+        color: "#e05a52",
+      },
+      {
+        id: "right_snare",
+        x: 614,
+        y: 390 - Math.sin(t * 1.75) * 48,
+        r: 15,
+        color: "#b06ee6",
+      },
+    ];
+  }
+
+  function getLevel3LoomObstacles() {
+    if (state.level !== 3 || state.mode !== "loom" || state.loom.weaving || state.flags.tapestryCompleted) {
+      return [];
+    }
+    const t = state.tangledTime;
+    // Obstacle 1: Periodic sweeping tangled knot oscillating across 1:2 (0.37..0.63) on Strings II & III (indices 1, 2)
+    const sweepCenter = 0.5 + Math.sin(t * 1.05) * 0.13;
+    // Obstacle 2: Periodic pulsing cross-snare cycling 6.4s (3.2s clear, 0.9s warn, 2.3s active) over 2:3-3:4 on Strings I & II (0, 1)
+    const cycle = t % 6.4;
+    const pulseArmed = cycle >= 4.1;
+    const pulseWarn = cycle >= 3.2 && cycle < 4.1;
+    return [
+      {
+        id: "sweep_knot",
+        type: "sweep",
+        strings: [1, 2],
+        minRatio: sweepCenter - 0.042,
+        maxRatio: sweepCenter + 0.042,
+        centerRatio: sweepCenter,
+        armed: true,
+        warn: false,
+        color: "#e66078",
+        label: "SWEEP KNOT",
+      },
+      {
+        id: "pulse_snare",
+        type: "pulse",
+        strings: [0, 1],
+        minRatio: 0.62,
+        maxRatio: 0.79,
+        centerRatio: 0.705,
+        armed: pulseArmed,
+        warn: pulseWarn,
+        timeLeft: cycle < 3.2 ? 3.2 - cycle : cycle < 4.1 ? 4.1 - cycle : 6.4 - cycle,
+        color: "#a864e8",
+        label: pulseArmed ? "SNARE ACTIVE" : pulseWarn ? "SNARE INCOMING" : "SNARE CLEAR",
+      },
+    ];
+  }
+
+  function isPointBlockedByL3Obstacle(stringIdx, ratio) {
+    const obs = getLevel3LoomObstacles();
+    for (const ob of obs) {
+      if (ob.armed && ob.strings.includes(stringIdx) && ratio >= ob.minRatio && ratio <= ob.maxRatio) {
+        return ob;
+      }
+    }
+    return null;
+  }
+
   function evaluateBridgeDivision(idx) {
     const activeStrings = getActiveLoomStrings();
     const s = activeStrings[idx] || activeStrings[0];
@@ -1220,9 +1297,17 @@
         const clampedRatio = Math.max(1 / 3, Math.min(1.0, (pos.x - stringLeft) / stringLen));
         const bestNotch = nearestNotchForX(pos.x, stringLeft, stringLen);
         const notchRatio = MONOCHORD_NOTCHES[bestNotch].ratio;
-        if (isRatioInActiveBarrier(clampedRatio) || isRatioInActiveBarrier(notchRatio)) {
+        if (
+          isRatioInActiveBarrier(clampedRatio) ||
+          isRatioInActiveBarrier(notchRatio) ||
+          isPointBlockedByL3Obstacle(i, clampedRatio) ||
+          isPointBlockedByL3Obstacle(i, notchRatio)
+        ) {
           audio.playPluck(155, 0.28, 0.12);
-          helpers.say("Barrier Active!", "That zone is blocked by an active barrier. Wait for the phase shift!");
+          helpers.say(
+            state.level === 2 ? "Barrier Active!" : "Tangled Snare Active!",
+            "That zone is blocked by an active thread hazard. Time your move!"
+          );
           return;
         }
         state.loom.draggingString = i;
@@ -1332,7 +1417,10 @@
         const clampedRatio = Math.max(1 / 3, Math.min(1.0, (pos.x - stringLeft) / stringLen));
         const bestNotch = nearestNotchForX(pos.x, stringLeft, stringLen);
         const notchRatio = MONOCHORD_NOTCHES[bestNotch].ratio;
-        if (!isRatioInActiveBarrier(clampedRatio) && !isRatioInActiveBarrier(notchRatio)) {
+        const blockedL2 = isRatioInActiveBarrier(clampedRatio) || isRatioInActiveBarrier(notchRatio);
+        const blockedL3 =
+          isPointBlockedByL3Obstacle(idx, clampedRatio) || isPointBlockedByL3Obstacle(idx, notchRatio);
+        if (!blockedL2 && !blockedL3) {
           state.loom.bridgeRatios[idx] = clampedRatio;
           if (bestNotch !== state.loom.notches[idx]) {
             state.loom.notches[idx] = bestNotch;
@@ -1491,7 +1579,8 @@
       } else if (key === "arrowleft" || key === "a") {
         const s = state.loom.activeString;
         const nextNotch = Math.max(0, state.loom.notches[s] - 1);
-        if (!isRatioInActiveBarrier(MONOCHORD_NOTCHES[nextNotch].ratio)) {
+        const nr = MONOCHORD_NOTCHES[nextNotch].ratio;
+        if (!isRatioInActiveBarrier(nr) && !isPointBlockedByL3Obstacle(s, nr)) {
           state.loom.notches[s] = nextNotch;
           pluckLoomString(s);
         } else {
@@ -1500,7 +1589,8 @@
       } else if (key === "arrowright" || key === "d") {
         const s = state.loom.activeString;
         const nextNotch = Math.min(MONOCHORD_NOTCHES.length - 1, state.loom.notches[s] + 1);
-        if (!isRatioInActiveBarrier(MONOCHORD_NOTCHES[nextNotch].ratio)) {
+        const nr = MONOCHORD_NOTCHES[nextNotch].ratio;
+        if (!isRatioInActiveBarrier(nr) && !isPointBlockedByL3Obstacle(s, nr)) {
           state.loom.notches[s] = nextNotch;
           pluckLoomString(s);
         } else {
@@ -1603,6 +1693,10 @@
     state.time += dt;
     if (state.mode === "loft" || state.mode === "loom") {
       state.elapsedTime += dt;
+      if (state.level === 3 && !state.flags.tapestryCompleted) {
+        state.tangledTime += dt;
+        state.playerHitCooldown = Math.max(0, state.playerHitCooldown - dt);
+      }
     }
 
     // Dialogue decay
@@ -1719,6 +1813,39 @@
           }
         } else {
           state.level2CompleteTimer = 0;
+        }
+      }
+
+      // Level 3: Periodic Moving Tangled Warp Obstacles on the 4-String Monochord
+      if (state.level === 3 && !state.loom.weaving && !state.flags.tapestryCompleted) {
+        state.barrierHitCooldown = Math.max(0, state.barrierHitCooldown - dt);
+        if (state.barrierHitCooldown <= 0) {
+          for (let i = 0; i < LOOM_STRINGS.length; i++) {
+            const r = state.loom.bridgeRatios[i];
+            const hitOb = isPointBlockedByL3Obstacle(i, r);
+            if (hitOb) {
+              state.barrierHitCooldown = 0.95;
+              state.loom.draggingString = -1;
+              const safeNotch = hitOb.id === "sweep_knot" ? 4 : 0; // push to 1:1 or 1:3
+              state.loom.notches[i] = safeNotch;
+              state.loom.bridgeRatios[i] = MONOCHORD_NOTCHES[safeNotch].ratio;
+              state.loom.vibrations[i] = 1.0;
+              state.lives = Math.max(0, state.lives - 1);
+              state.score = Math.max(0, state.score - 40);
+              audio.playPluck(138.59, 0.5, 0.2);
+
+              if (state.lives <= 0) {
+                state.mode = "gameover";
+                helpers.say("Tangled Snare!", "The tangled warp knots snapped your strings!");
+                return;
+              }
+              helpers.say(
+                "Tangled Snare Hit (-1 Life)",
+                `Bridge ${i + 1} snagged by moving warp! Time your moves carefully (${state.lives} ${state.lives === 1 ? "life" : "lives"} left).`
+              );
+              break;
+            }
+          }
         }
       }
 
@@ -1856,6 +1983,36 @@
       } else {
         p.isBlinking = true;
         p.blinkTimer = 0.13;
+      }
+    }
+
+    // Level 3: Periodic moving tangled warp obstacles on the loft floor
+    if (state.level === 3 && state.playerHitCooldown <= 0) {
+      const loftObs = getLevel3LoftObstacles();
+      for (const ob of loftObs) {
+        if (Math.hypot(p.x - ob.x, p.y - ob.y) < ob.r + 11) {
+          state.playerHitCooldown = 1.1;
+          p.target = null;
+          p.vx = 0;
+          p.vy = 0;
+          const pushDir = p.x >= ob.x ? 1 : -1;
+          const pushed = clampToFloor(p.x + pushDir * 30, p.y);
+          p.x = pushed.x;
+          p.y = pushed.y;
+          state.lives = Math.max(0, state.lives - 1);
+          state.score = Math.max(0, state.score - 30);
+          audio.playPluck(138.59, 0.45, 0.18);
+          if (state.lives <= 0) {
+            state.mode = "gameover";
+            helpers.say("Tangled Snare!", "Caught by the moving warp threads in the loft!");
+            return;
+          }
+          helpers.say(
+            "Tangled Warp Snare (-1 Life)",
+            `Avoid the moving warp knots on the floor! (${state.lives} ${state.lives === 1 ? "life" : "lives"} remaining)`
+          );
+          break;
+        }
       }
     }
   }
@@ -2409,6 +2566,9 @@
       drawWoolBasket();
     }
 
+    // Level 3: Periodic moving tangled warp obstacles on the loft floor
+    drawLevel3LoftObstacles();
+
     // Highlight hovered or nearby hotspot
     const target = state.hoveredHotspot || (state.mode === "loft" ? findNearestHotspot(state.player.x, state.player.y, 70) : null);
     if (target && state.mode === "loft" && !state.showCodex) {
@@ -2435,6 +2595,52 @@
       ctx.fillText(target.label, lx + tw / 2, ly + 15);
       ctx.restore();
     }
+  }
+
+  function drawLevel3LoftObstacles() {
+    const obs = getLevel3LoftObstacles();
+    if (!obs.length) return;
+    ctx.save();
+    for (const ob of obs) {
+      // Vertical track guide line across the aisle
+      ctx.strokeStyle = "rgba(224, 90, 82, 0.25)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(ob.x, 336);
+      ctx.lineTo(ob.x, 444);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Moving tangled warp thread tethered top & bottom
+      ctx.strokeStyle = ob.color;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(ob.x - 10, 334);
+      ctx.quadraticCurveTo(ob.x + Math.sin(state.time * 6) * 8, (334 + ob.y) / 2, ob.x, ob.y);
+      ctx.quadraticCurveTo(ob.x - Math.sin(state.time * 6) * 8, (ob.y + 448) / 2, ob.x + 10, 448);
+      ctx.stroke();
+
+      // Glowing tangled warp knot orb
+      ctx.shadowColor = ob.color;
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = "#2b1218";
+      ctx.beginPath();
+      ctx.arc(ob.x, ob.y, ob.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = ob.color;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      // Crossed inner warp knot threads
+      ctx.beginPath();
+      ctx.moveTo(ob.x - 9, ob.y - 7);
+      ctx.lineTo(ob.x + 9, ob.y + 7);
+      ctx.moveTo(ob.x + 9, ob.y - 7);
+      ctx.lineTo(ob.x - 9, ob.y + 7);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function drawDyeVats() {
@@ -2895,6 +3101,9 @@
     const scarfLag = -p.vx * 0.03 + Math.sin(state.time * 4.5) * (1.5 + moveAmt * 2.5);
 
     ctx.save();
+    if (state.playerHitCooldown > 0 && Math.floor(state.time * 16) % 2 === 0) {
+      ctx.globalAlpha = 0.55;
+    }
     ctx.translate(p.x, p.y);
 
     // Soft ground shadow
@@ -3273,7 +3482,7 @@
         ? "LEVEL 1: FIRST THREADS — 1:2 MONOCHORD"
         : state.level === 2
         ? "LEVEL 2: COLORFUL BARRIERS — 1:3 & 2:3"
-        : "SHUTTLE-WEFT MONOCHORD — HARMONIC TUNING",
+        : "LEVEL 3: TANGLED WARP — 4 STRINGS & TIMED SNARES",
       board.x + 24,
       board.y + 34
     );
@@ -3285,7 +3494,7 @@
         ? "One string, two fixed nodes, one movable bridge. Slide the bridge to 1:2 (halfway) to complete Level 1."
         : state.level === 2
         ? "Red, Amber & Cyan barriers cycle across the warp! Reposition bridges quickly to lock 1:3 and 2:3."
-        : "Drag or click notches (or use Arrow Keys + Space) to slide wooden bridges to the Codex ratios.",
+        : "Tune all 4 bridges (3:4, 2:3, 1:2, 1:3) around the moving tangled warp snares, then press Enter to weave!",
       board.x + 24,
       board.y + 54
     );
@@ -3399,6 +3608,68 @@
           ctx.moveTo(wx, 146);
           ctx.lineTo(wx, 330);
           ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Render active periodic tangled warp obstacles on the 4-string monochord
+      const l3Obs = getLevel3LoomObstacles();
+      for (const ob of l3Obs) {
+        const ox1 = stringLeft + ob.minRatio * stringLen;
+        const ox2 = stringLeft + ob.maxRatio * stringLen;
+        const ow = ox2 - ox1;
+        const topY = stringYs[ob.strings[0]] - 20;
+        const botY = stringYs[ob.strings[ob.strings.length - 1]] + 20;
+        const oh = botY - topY;
+
+        ctx.save();
+        if (ob.type === "sweep") {
+          // Moving sweeping tangled knot ribbon
+          ctx.fillStyle = "rgba(230, 96, 120, 0.22)";
+          ctx.fillRect(ox1, topY, ow, oh);
+          ctx.strokeStyle = ob.color;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(ox1, topY, ow, oh);
+
+          const kx = stringLeft + ob.centerRatio * stringLen;
+          const ky = (topY + botY) / 2;
+          ctx.beginPath();
+          ctx.moveTo(kx - 14, topY);
+          ctx.quadraticCurveTo(kx + 12, ky, kx - 12, botY);
+          ctx.moveTo(kx + 14, topY);
+          ctx.quadraticCurveTo(kx - 12, ky, kx + 12, botY);
+          ctx.stroke();
+
+          ctx.fillStyle = "#2b1019";
+          ctx.beginPath();
+          ctx.arc(kx, ky, 9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = "#ffb8c6";
+          ctx.font = "bold 9.5px 'Segoe UI', system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(ob.label, kx, topY - 4);
+        } else {
+          // Periodic pulsing tangled snare over 2:3 - 3:4 on Strings I & II
+          ctx.fillStyle = ob.armed
+            ? "rgba(168, 100, 232, 0.25)"
+            : ob.warn
+            ? "rgba(168, 100, 232, 0.11)"
+            : "rgba(168, 100, 232, 0.04)";
+          ctx.fillRect(ox1, topY, ow, oh);
+          ctx.strokeStyle = ob.color;
+          ctx.lineWidth = ob.armed ? 2.2 : 1.2;
+          if (!ob.armed) ctx.setLineDash([5, 4]);
+          ctx.strokeRect(ox1, topY, ow, oh);
+          ctx.setLineDash([]);
+
+          if (ob.armed || ob.warn) {
+            ctx.fillStyle = ob.armed ? "#e5c8ff" : "#caa6f0";
+            ctx.font = "bold 9.5px 'Segoe UI', system-ui, sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText(`${ob.label} (${ob.timeLeft.toFixed(1)}s)`, ox1 + ow / 2, topY - 4);
+          }
         }
         ctx.restore();
       }
@@ -3724,7 +3995,7 @@
         ? "Level 1: First Threads — Divide the single string at 1:2 (Halfway)"
         : state.level === 2
         ? "Level 2: Colorful Barriers — Lock String I at 1:3 & String II at 2:3"
-        : "Pythagorean String Ratios of the Celestial Tapestry",
+        : "Level 3: Tangled Warp — Master 4 Ratios Around Moving Snares",
       mx + mw / 2,
       my + 66
     );
@@ -3883,7 +4154,7 @@
     ctx.fillStyle = PALETTE.parchment;
     ctx.font = "14px 'Segoe UI', system-ui, sans-serif";
     drawWrappedText(
-      "You outmaneuvered the Red, Amber, and Cyan barriers and locked both 1:3 and 2:3 across the tangled warp threads. Level 3: Harmonic Tapestry awaits!",
+      "You outmaneuvered the Red, Amber, and Cyan barriers and locked both 1:3 and 2:3 across the tangled warp threads. Level 3: Tangled Warp awaits!",
       cx - 195,
       224,
       390,
