@@ -206,6 +206,28 @@
     },
   ];
 
+  // Level 5: Master of the Monochord — 3 sequential multi-string exact ratio puzzles
+  const LEVEL5_OBJECTIVES = [
+    {
+      id: "obj1",
+      name: "I · Pythagorean Quartet",
+      shortName: "I · Quartet",
+      targets: [0, 2, 3, 4], // 1:4, 1:2, 2:3, 3:4
+    },
+    {
+      id: "obj2",
+      name: "II · Chromatic Inversion",
+      shortName: "II · Inversion",
+      targets: [5, 1, 4, 2], // 5:6, 1:3, 3:4, 1:2
+    },
+    {
+      id: "obj3",
+      name: "III · Master's Crown",
+      shortName: "III · Crown",
+      targets: [1, 3, 0, 5], // 1:3, 2:3, 1:4, 5:6
+    },
+  ];
+
   // ------------------------------------------------------------------------
   // 2. Web Audio Acoustic Synthesizer (No external audio files required)
   // ------------------------------------------------------------------------
@@ -347,8 +369,8 @@
 
   function createInitialState() {
     return {
-      mode: "title", // 'title' | 'loft' | 'loom' | 'level1_complete' | 'level2_complete' | 'level3_complete' | 'epilogue' | 'gameover'
-      level: 1, // 1 = First Threads, 2 = Colorful Barriers, 3 = Tangled Warp, 4 = The Shifting Loom
+      mode: "title", // 'title' | 'loft' | 'loom' | 'level1_complete' | 'level2_complete' | 'level3_complete' | 'level4_complete' | 'victory' | 'epilogue' | 'gameover'
+      level: 1, // 1 = First Threads, 2 = Colorful Barriers, 3 = Tangled Warp, 4 = The Shifting Loom, 5 = Master of the Monochord
       time: 0,
       elapsedTime: 0,
       level1CompleteTimer: 0,
@@ -358,6 +380,9 @@
       tangledTime: 0,
       shiftTime: 0,
       lastShiftIdx: 0,
+      level5Objective: 0,
+      level5CompletedObjs: [false, false, false],
+      victoryTime: 0,
       playerHitCooldown: 0,
       paused: false,
       lives: 3,
@@ -371,6 +396,7 @@
         level1Done: false,
         level2Done: false,
         level3Done: false,
+        level4Done: false,
         deskChecked: false,
         codexRead: false,
         spindleTaken: false,
@@ -592,6 +618,16 @@
           helpers.say(
             "Level 4: The Shifting Loom",
             "8-node monochord, faster barriers, moving snares & shifting targets! Keep all 4 bridges safe and aligned."
+          );
+          return;
+        }
+        if (state.level === 5 && !state.flags.tapestryCompleted) {
+          state.mode = "loom";
+          const obj = LEVEL5_OBJECTIVES[state.level5Objective] || LEVEL5_OBJECTIVES[0];
+          audio.playLatchOpen();
+          helpers.say(
+            "Level 5: Master of the Monochord",
+            `Grand Trial (${state.level5Objective + 1}/${LEVEL5_OBJECTIVES.length}): Complete ${obj.name} past barriers & tangled snares!`
           );
           return;
         }
@@ -818,14 +854,49 @@
     syncHUD();
   }
 
+  function advanceToLevel5() {
+    state.level = 5;
+    state.mode = "loft";
+    state.flags.level4Done = true;
+    state.flags.tapestryCompleted = false;
+    state.lives = Math.max(state.lives, 3);
+    state.barrierTime = 0;
+    state.barrierHitCooldown = 0;
+    state.tangledTime = 0;
+    state.playerHitCooldown = 0;
+    state.level5Objective = 0;
+    state.level5CompletedObjs = [false, false, false];
+    state.victoryTime = 0;
+    state.player.x = 186;
+    state.player.y = 398;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.target = null;
+    state.loom.weaving = false;
+    state.loom.weaveProgress = 0;
+    state.loom.notches = [6, 6, 6, 6];
+    state.loom.bridgeRatios = [1.0, 1.0, 1.0, 1.0];
+    state.loom.vibrations = [0, 0, 0, 0];
+    state.loom.activeString = 0;
+    state.loom.draggingString = -1;
+    state.scoredStrings = [false, false, false, false];
+    helpers.say(
+      "Level 5: Master of the Monochord",
+      "Welcome to the Grand Weaving Loft! Cross the patrolling tangled warps to reach the Loom and complete all 3 ratio objectives."
+    );
+    syncHUD();
+  }
+
   function togglePause() {
     if (
       state.mode === "title" ||
       state.mode === "epilogue" ||
+      state.mode === "victory" ||
       state.mode === "gameover" ||
       state.mode === "level1_complete" ||
       state.mode === "level2_complete" ||
-      state.mode === "level3_complete"
+      state.mode === "level3_complete" ||
+      state.mode === "level4_complete"
     ) {
       return;
     }
@@ -846,14 +917,16 @@
 
   function computeHudData() {
     let level = "1 · First Threads";
-    if (state.flags.tapestryCompleted || state.mode === "epilogue") {
-      level = "4 · Mastery";
+    if (state.flags.tapestryCompleted || state.mode === "epilogue" || state.mode === "victory") {
+      level = "5 · Grand Master";
     } else if (state.level === 2) {
       level = "2 · Colorful Barriers";
     } else if (state.level === 3) {
       level = "3 · Tangled Warp";
     } else if (state.level === 4) {
       level = "4 · The Shifting Loom";
+    } else if (state.level === 5) {
+      level = "5 · Master of the Monochord";
     }
 
     const activeStrings = getActiveLoomStrings();
@@ -878,9 +951,12 @@
     } else if (state.mode === "level3_complete") {
       objective = "Level 3 Complete! Enter Level 4";
       targetRatio = "3:4 · 2:3 · 1:2 · 1:3 Solved!";
-    } else if (state.mode === "epilogue" || state.flags.tapestryCompleted) {
-      objective = "Tapestry G1278 Woven!";
-      targetRatio = "All Tuned";
+    } else if (state.mode === "level4_complete") {
+      objective = "Level 4 Complete! Enter Level 5";
+      targetRatio = "Shifting Loom Mastered!";
+    } else if (state.mode === "victory" || state.mode === "epilogue" || state.flags.tapestryCompleted) {
+      objective = "Master of the Monochord!";
+      targetRatio = "All 3 Trials Crowned";
     } else if (state.mode === "title") {
       objective = "Enter Level 1: First Threads";
     } else if (state.level === 1) {
@@ -929,6 +1005,28 @@
         objective = "Dodge knots & open Shifting Loom";
         targetRatio = `${shift.set.name}: ${activeStrings.map((st) => st.targetLabel).join(" · ")}`;
       }
+    } else if (state.level === 5) {
+      const obj = LEVEL5_OBJECTIVES[state.level5Objective] || LEVEL5_OBJECTIVES[0];
+      const objLabel = `Obj ${state.level5Objective + 1}/${LEVEL5_OBJECTIVES.length}`;
+      if (state.mode === "loom") {
+        if (state.loom.weaving) {
+          objective = "Crowning Masterpiece Tapestry...";
+          targetRatio = "All Objectives Complete!";
+        } else if (isLoomSolved()) {
+          objective =
+            state.level5Objective < LEVEL5_OBJECTIVES.length - 1
+              ? `Lock ${objLabel} [Enter]`
+              : "Crown Masterpiece [Enter]";
+          targetRatio = `${objLabel}: All Tuned (4/4)`;
+        } else {
+          const s = activeStrings[state.loom.activeString] || activeStrings[0];
+          objective = `${objLabel} (${obj.shortName}) · ${s.name}`;
+          targetRatio = activeStrings.map((st) => st.targetLabel).join(" · ");
+        }
+      } else {
+        objective = `Reach Grand Loom · ${objLabel}`;
+        targetRatio = activeStrings.map((st) => st.targetLabel).join(" · ");
+      }
     } else if (state.mode === "loom") {
       if (state.loom.weaving) {
         objective = "Weaving Celestial Tapestry...";
@@ -976,11 +1074,19 @@
         progressPct = state.mode === "loom" ? 25 + tunedCount * 35 : 15;
       }
     } else if (state.level === 4) {
-      if (state.flags.tapestryCompleted || state.mode === "epilogue") {
+      if (state.flags.level4Done || state.mode === "level4_complete") {
         progressPct = 100;
       } else {
         const tunedCount = activeStrings.filter((_, idx) => evaluateBridgeDivision(idx).isMatch).length;
         progressPct = state.mode === "loom" ? 20 + tunedCount * 20 : 15;
+      }
+    } else if (state.level === 5) {
+      if (state.flags.tapestryCompleted || state.mode === "victory" || state.mode === "epilogue") {
+        progressPct = 100;
+      } else {
+        const doneObjs = state.level5CompletedObjs.filter(Boolean).length;
+        const tunedCount = activeStrings.filter((_, idx) => evaluateBridgeDivision(idx).isMatch).length;
+        progressPct = Math.min(98, doneObjs * 32 + Math.round((tunedCount / 4) * 28) + (state.mode === "loom" ? 6 : 0));
       }
     } else if (state.flags.level3Done || state.mode === "level3_complete") {
       progressPct = 100;
@@ -1026,10 +1132,12 @@
       btnPause.disabled =
         state.mode === "title" ||
         state.mode === "epilogue" ||
+        state.mode === "victory" ||
         state.mode === "gameover" ||
         state.mode === "level1_complete" ||
         state.mode === "level2_complete" ||
-        state.mode === "level3_complete";
+        state.mode === "level3_complete" ||
+        state.mode === "level4_complete";
     }
   }
 
@@ -1096,7 +1204,7 @@
 
   // Monochord board geometry for mouse & keyboard interaction
   function getActiveNotches() {
-    return state.level === 4 ? LEVEL4_NOTCHES : MONOCHORD_NOTCHES;
+    return state.level >= 4 ? LEVEL4_NOTCHES : MONOCHORD_NOTCHES;
   }
 
   function getLevel4ShiftState() {
@@ -1121,9 +1229,12 @@
     if (state.level === 1) return [FIRST_THREAD_STRING];
     if (state.level === 2) return LEVEL2_STRINGS;
     if (state.level === 3) return LOOM_STRINGS;
-    const shift = getLevel4ShiftState();
+    const targets =
+      state.level === 5
+        ? (LEVEL5_OBJECTIVES[state.level5Objective] || LEVEL5_OBJECTIVES[0]).targets
+        : getLevel4ShiftState().set.targets;
     return LEVEL4_BASE_STRINGS.map((base, i) => {
-      const targetNotch = shift.set.targets[i];
+      const targetNotch = targets[i];
       return {
         ...base,
         targetNotch,
@@ -1143,10 +1254,11 @@
   }
 
   function getBarrierState() {
+    const isL5 = state.level === 5;
     const isL4 = state.level === 4;
-    const PHASE_LEN = isL4 ? 2.8 : 4.2;
-    const WARN_LEN = isL4 ? 0.95 : 1.2;
-    const phases = isL4 ? LEVEL4_BARRIERS : BARRIER_PHASES;
+    const PHASE_LEN = isL5 ? 2.55 : isL4 ? 2.8 : 4.2;
+    const WARN_LEN = isL5 ? 0.85 : isL4 ? 0.95 : 1.2;
+    const phases = isL4 || isL5 ? LEVEL4_BARRIERS : BARRIER_PHASES;
     const idx = Math.floor(state.barrierTime / PHASE_LEN) % phases.length;
     const elapsed = state.barrierTime % PHASE_LEN;
     const armed = elapsed >= WARN_LEN;
@@ -1166,67 +1278,80 @@
   }
 
   function isRatioInActiveBarrier(ratio) {
-    if ((state.level !== 2 && state.level !== 4) || state.mode !== "loom") return false;
+    if ((state.level !== 2 && state.level !== 4 && state.level !== 5) || state.mode !== "loom") return false;
     const b = getBarrierState();
     if (!b.armed) return false;
     return b.zones.some((z) => ratio >= z.minRatio && ratio <= z.maxRatio);
   }
 
-  // Levels 3 & 4 periodic moving tangled warp obstacles (Loft & Monochord)
+  // Levels 3-5 periodic moving tangled warp obstacles (Loft & Monochord)
   function getLevel3LoftObstacles() {
     if (
-      (state.level !== 3 && state.level !== 4) ||
+      state.level < 3 ||
       state.flags.tapestryCompleted ||
       (state.level === 3 && state.flags.loomStrung)
     ) {
       return [];
     }
     const t = state.tangledTime;
-    const speedMult = state.level === 4 ? 1.38 : 1.0;
-    const amp = state.level === 4 ? 54 : 48;
-    return [
+    const speedMult = state.level === 5 ? 1.48 : state.level === 4 ? 1.38 : 1.0;
+    const amp = state.level >= 4 ? 54 : 48;
+    const obs = [
       {
         id: "left_snare",
         x: 328,
         y: 390 + Math.sin(t * 1.55 * speedMult) * amp,
-        r: state.level === 4 ? 16 : 15,
+        r: state.level >= 4 ? 16 : 15,
         color: "#e05a52",
       },
       {
         id: "right_snare",
         x: 614,
         y: 390 - Math.sin(t * 1.75 * speedMult) * amp,
-        r: state.level === 4 ? 16 : 15,
+        r: state.level >= 4 ? 16 : 15,
         color: "#b06ee6",
       },
     ];
+    if (state.level === 5) {
+      obs.push({
+        id: "center_snare",
+        x: 472,
+        y: 392 + Math.cos(t * 2.05) * 52,
+        r: 15,
+        color: "#3cc8d8",
+      });
+    }
+    return obs;
+  }
+
+  function buildSweepKnot(id, strings, center, halfWidth, color, label) {
+    return {
+      id,
+      type: "sweep",
+      strings,
+      minRatio: center - halfWidth,
+      maxRatio: center + halfWidth,
+      centerRatio: center,
+      armed: true,
+      warn: false,
+      color,
+      label,
+    };
   }
 
   function getLevel3LoomObstacles() {
     if (state.level === 4) return getLevel4LoomObstacles();
+    if (state.level === 5) return getLevel5LoomObstacles();
     if (state.level !== 3 || state.mode !== "loom" || state.loom.weaving || state.flags.tapestryCompleted) {
       return [];
     }
     const t = state.tangledTime;
-    // Obstacle 1: Periodic sweeping tangled knot oscillating across 1:2 (0.37..0.63) on Strings II & III (indices 1, 2)
     const sweepCenter = 0.5 + Math.sin(t * 1.05) * 0.13;
-    // Obstacle 2: Periodic pulsing cross-snare cycling 6.4s (3.2s clear, 0.9s warn, 2.3s active) over 2:3-3:4 on Strings I & II (0, 1)
     const cycle = t % 6.4;
     const pulseArmed = cycle >= 4.1;
     const pulseWarn = cycle >= 3.2 && cycle < 4.1;
     return [
-      {
-        id: "sweep_knot",
-        type: "sweep",
-        strings: [1, 2],
-        minRatio: sweepCenter - 0.042,
-        maxRatio: sweepCenter + 0.042,
-        centerRatio: sweepCenter,
-        armed: true,
-        warn: false,
-        color: "#e66078",
-        label: "SWEEP KNOT",
-      },
+      buildSweepKnot("sweep_knot", [1, 2], sweepCenter, 0.042, "#e66078", "SWEEP KNOT"),
       {
         id: "pulse_snare",
         type: "pulse",
@@ -1251,29 +1376,37 @@
     const upperCenter = 0.39 + Math.sin(t * 1.45) * 0.15;
     const lowerCenter = 0.76 - Math.sin(t * 1.65) * 0.14;
     return [
+      buildSweepKnot("l4_sweep_upper", [0, 1], upperCenter, 0.036, "#e05a52", "UPPER KNOT"),
+      buildSweepKnot("l4_sweep_lower", [2, 3], lowerCenter, 0.036, "#b06ee6", "LOWER KNOT"),
+    ];
+  }
+
+  function getLevel5LoomObstacles() {
+    if (state.level !== 5 || state.mode !== "loom" || state.loom.weaving || state.flags.tapestryCompleted) {
+      return [];
+    }
+    const t = state.tangledTime;
+    const tempo = 1.0 + state.level5Objective * 0.09;
+    const upperCenter = 0.39 + Math.sin(t * 1.52 * tempo) * 0.15;
+    const lowerCenter = 0.76 - Math.sin(t * 1.7 * tempo) * 0.14;
+    const cycle = t % 5.4;
+    const pulseArmed = cycle >= 3.5;
+    const pulseWarn = cycle >= 2.6 && cycle < 3.5;
+    return [
+      buildSweepKnot("l5_sweep_upper", [0, 1], upperCenter, 0.036, "#e05a52", "WARP KNOT I"),
+      buildSweepKnot("l5_sweep_lower", [2, 3], lowerCenter, 0.036, "#b06ee6", "WARP KNOT II"),
       {
-        id: "l4_sweep_upper",
-        type: "sweep",
-        strings: [0, 1],
-        minRatio: upperCenter - 0.036,
-        maxRatio: upperCenter + 0.036,
-        centerRatio: upperCenter,
-        armed: true,
-        warn: false,
-        color: "#e05a52",
-        label: "UPPER KNOT",
-      },
-      {
-        id: "l4_sweep_lower",
-        type: "sweep",
-        strings: [2, 3],
-        minRatio: lowerCenter - 0.036,
-        maxRatio: lowerCenter + 0.036,
-        centerRatio: lowerCenter,
-        armed: true,
-        warn: false,
-        color: "#b06ee6",
-        label: "LOWER KNOT",
+        id: "l5_pulse_mid",
+        type: "pulse",
+        strings: [1, 2],
+        minRatio: 0.45,
+        maxRatio: 0.56,
+        centerRatio: 0.505,
+        armed: pulseArmed,
+        warn: pulseWarn,
+        timeLeft: cycle < 2.6 ? 2.6 - cycle : cycle < 3.5 ? 3.5 - cycle : 5.4 - cycle,
+        color: "#3cc8d8",
+        label: pulseArmed ? "CENTER SNARE" : pulseWarn ? "SNARE WARN" : "CENTER CLEAR",
       },
     ];
   }
@@ -1358,7 +1491,36 @@
     state.loom.weavePassTimer = 0;
     state.loom.weavePassCount = 0;
     audio.playWeavePass(0);
-    helpers.say("Loom Monochord", "All four strings sing in Pythagorean harmony! Weaving tapestry G1278...");
+    helpers.say(
+      state.level === 5 ? "Grand Monochord Loom" : "Loom Monochord",
+      state.level === 5
+        ? "All 3 Grand Ratio Trials mastered! Crown tapestry weaving..."
+        : "All four strings sing in Pythagorean harmony! Weaving tapestry G1278..."
+    );
+  }
+
+  function submitLevel5Objective() {
+    if (!isLoomSolved()) {
+      penalizeOutOfTuneWeave();
+      return;
+    }
+    state.level5CompletedObjs[state.level5Objective] = true;
+    state.score += 250;
+    if (state.level5Objective < LEVEL5_OBJECTIVES.length - 1) {
+      state.level5Objective += 1;
+      state.scoredStrings = [false, false, false, false];
+      state.loom.vibrations = [1, 1, 1, 1];
+      audio.playLatchOpen();
+      const nextObj = LEVEL5_OBJECTIVES[state.level5Objective];
+      const nextTargets = getActiveLoomStrings().map((s) => s.targetLabel).join(" · ");
+      helpers.say(
+        `Objective ${state.level5Objective}/${LEVEL5_OBJECTIVES.length} Locked! (+250 pts)`,
+        `Next Trial — ${nextObj.name}: ${nextTargets}`
+      );
+      syncHUD();
+    } else {
+      startWeaving();
+    }
   }
 
   function handleCanvasClick(pos) {
@@ -1418,6 +1580,27 @@
       } else if (pointInRect(pos.x, pos.y, { x: 496, y: 342, w: 164, h: 42 })) {
         advanceToLevel3();
         state.mode = "loom";
+      }
+      return;
+    }
+
+    if (state.mode === "level4_complete") {
+      if (pointInRect(pos.x, pos.y, { x: 300, y: 342, w: 180, h: 42 })) {
+        advanceToLevel5();
+        audio.playPickup();
+      } else if (pointInRect(pos.x, pos.y, { x: 496, y: 342, w: 164, h: 42 })) {
+        advanceToLevel4();
+        state.mode = "loom";
+      }
+      return;
+    }
+
+    if (state.mode === "victory") {
+      if (pointInRect(pos.x, pos.y, { x: 315, y: 376, w: 155, h: 42 })) {
+        resetGame();
+        audio.playPluck(330, 0.8, 0.15);
+      } else if (pointInRect(pos.x, pos.y, { x: 490, y: 376, w: 155, h: 42 })) {
+        state.mode = "loft";
       }
       return;
     }
@@ -1508,11 +1691,13 @@
       return;
     }
 
-    // Weave Tapestry button (Levels 3 & 4; Levels 1 & 2 complete automatically when targets lock)
-    if (state.level === 3 || state.level === 4) {
+    // Action / Weave button (Levels 3, 4 & 5; Levels 1 & 2 complete automatically when targets lock)
+    if (state.level >= 3) {
       const weaveBtn = { x: board.x + board.w / 2 - 115, y: board.y + board.h - 54, w: 230, h: 38 };
       if (pointInRect(pos.x, pos.y, weaveBtn)) {
-        if (isLoomSolved()) {
+        if (state.level === 5) {
+          submitLevel5Objective();
+        } else if (isLoomSolved()) {
           startWeaving();
         } else {
           penalizeOutOfTuneWeave();
@@ -1547,9 +1732,11 @@
           helpers.say(
             state.level === 2
               ? "Barrier Active!"
-              : state.level === 4
-                ? "Shifting Hazard Active!"
-                : "Tangled Snare Active!",
+              : state.level === 5
+                ? "Master Hazard Active!"
+                : state.level === 4
+                  ? "Shifting Hazard Active!"
+                  : "Tangled Snare Active!",
             "That zone is blocked by an active thread hazard. Time your move!"
           );
           return;
@@ -1567,10 +1754,12 @@
     if (
       state.mode === "title" ||
       state.mode === "epilogue" ||
+      state.mode === "victory" ||
       state.mode === "gameover" ||
       state.mode === "level1_complete" ||
       state.mode === "level2_complete" ||
       state.mode === "level3_complete" ||
+      state.mode === "level4_complete" ||
       state.showCodex ||
       state.paused
     ) {
@@ -1592,7 +1781,7 @@
       const closeBtn = { x: board.x + board.w - 118, y: board.y + 14, w: 100, h: 28 };
       if (
         pointInRect(pos.x, pos.y, closeBtn) ||
-        ((state.level === 3 || state.level === 4) && isLoomSolved() && pointInRect(pos.x, pos.y, weaveBtn))
+        (state.level >= 3 && isLoomSolved() && pointInRect(pos.x, pos.y, weaveBtn))
       ) {
         canvas.style.cursor = "pointer";
         return;
@@ -1797,6 +1986,25 @@
       return;
     }
 
+    if (state.mode === "level4_complete") {
+      if (key === "enter" || key === " ") {
+        advanceToLevel5();
+        audio.playPickup();
+      } else if (key === "r") {
+        advanceToLevel4();
+        state.mode = "loom";
+      }
+      return;
+    }
+
+    if (state.mode === "victory") {
+      if (key === "enter" || key === " " || key === "r") {
+        resetGame();
+        audio.playPluck(330, 0.8, 0.15);
+      }
+      return;
+    }
+
     if (state.mode === "gameover") {
       if (key === "enter" || key === " " || key === "r") {
         resetGame();
@@ -1856,8 +2064,10 @@
         }
       } else if (key === " " || key === "e") {
         pluckLoomString(state.loom.activeString);
-      } else if (key === "enter" && (state.level === 3 || state.level === 4)) {
-        if (isLoomSolved()) {
+      } else if (key === "enter" && state.level >= 3) {
+        if (state.level === 5) {
+          submitLevel5Objective();
+        } else if (isLoomSolved()) {
           startWeaving();
         } else {
           penalizeOutOfTuneWeave();
@@ -1949,9 +2159,12 @@
     if (state.paused || state.mode === "gameover") return;
 
     state.time += dt;
+    if (state.mode === "victory") {
+      state.victoryTime += dt;
+    }
     if (state.mode === "loft" || state.mode === "loom") {
       state.elapsedTime += dt;
-      if ((state.level === 3 || state.level === 4) && !state.flags.tapestryCompleted) {
+      if (state.level >= 3 && !state.flags.tapestryCompleted) {
         state.tangledTime += dt;
         state.playerHitCooldown = Math.max(0, state.playerHitCooldown - dt);
       }
@@ -2109,21 +2322,23 @@
         }
       }
 
-      // Level 4: Faster Red/Amber/Cyan Barriers + Shifting Target Ratios + Moving Knots
-      if (state.level === 4 && !state.loom.weaving && !state.flags.tapestryCompleted) {
+      // Levels 4 & 5: Faster Red/Amber/Cyan Barriers + Moving Tangled Knots (+ Shifting Targets in L4)
+      if ((state.level === 4 || state.level === 5) && !state.loom.weaving && !state.flags.tapestryCompleted) {
         state.barrierTime += dt;
-        state.shiftTime += dt;
         state.barrierHitCooldown = Math.max(0, state.barrierHitCooldown - dt);
 
-        const shift = getLevel4ShiftState();
-        if (shift.setIdx !== state.lastShiftIdx) {
-          state.lastShiftIdx = shift.setIdx;
-          state.scoredStrings = [false, false, false, false];
-          audio.playPluck(330, 0.45, 0.14);
-          helpers.say(
-            `Target Ratios Shifted (${shift.set.name})`,
-            `New target ratios: ${getActiveLoomStrings().map((s) => s.targetLabel).join(" · ")}!`
-          );
+        if (state.level === 4) {
+          state.shiftTime += dt;
+          const shift = getLevel4ShiftState();
+          if (shift.setIdx !== state.lastShiftIdx) {
+            state.lastShiftIdx = shift.setIdx;
+            state.scoredStrings = [false, false, false, false];
+            audio.playPluck(330, 0.45, 0.14);
+            helpers.say(
+              `Target Ratios Shifted (${shift.set.name})`,
+              `New target ratios: ${getActiveLoomStrings().map((s) => s.targetLabel).join(" · ")}!`
+            );
+          }
         }
 
         const b = getBarrierState();
@@ -2143,7 +2358,7 @@
 
               if (state.lives <= 0) {
                 state.mode = "gameover";
-                helpers.say("Shifting Barrier Shatter", "Fast barrier strikes unraveled the Shifting Loom!");
+                helpers.say("Phase Barrier Shatter", "Fast phase barrier strikes unraveled the loom threads!");
                 return;
               }
               helpers.say(
@@ -2179,12 +2394,12 @@
 
               if (state.lives <= 0) {
                 state.mode = "gameover";
-                helpers.say("Loom Knot Snare", "The sweeping loom knots snapped your threads!");
+                helpers.say("Loom Knot Snare", "The tangled warp knots snapped your strings!");
                 return;
               }
               helpers.say(
-                "Moving Knot Hit (-1 Life)",
-                `Bridge ${i + 1} struck by sweeping knot! Watch narrow pockets (${state.lives} ${state.lives === 1 ? "life" : "lives"} left).`
+                "Tangled Obstacle Hit (-1 Life)",
+                `Bridge ${i + 1} struck by warp knot! Watch safe windows (${state.lives} ${state.lives === 1 ? "life" : "lives"} left).`
               );
               break;
             }
@@ -2213,16 +2428,28 @@
               "Level 3 Complete!",
               `Tangled Warp mastered (+${450 + lifeBonus} pts)! Level 4: The Shifting Loom awaits.`
             );
-          } else {
-            state.flags.tapestryCompleted = true;
-            const timeBonus = Math.max(0, 300 - Math.floor(state.elapsedTime));
-            const lifeBonus = state.lives * 150;
-            state.score += 500 + lifeBonus + timeBonus;
-            state.mode = "epilogue";
+          } else if (state.level === 4) {
+            state.flags.level4Done = true;
+            const lifeBonus = state.lives * 120;
+            state.score += 550 + lifeBonus;
+            state.mode = "level4_complete";
             audio.playHarmonicFinale();
             helpers.say(
-              "G1278 Complete",
-              `The Shifting Loom woven! Final Score: ${state.score} (includes +${lifeBonus} life & +${timeBonus} time bonus).`
+              "Level 4 Complete!",
+              `The Shifting Loom mastered (+${550 + lifeBonus} pts)! Enter the Grand Weaving Loft for Level 5.`
+            );
+          } else {
+            state.flags.tapestryCompleted = true;
+            const timeBonus = Math.max(0, 350 - Math.floor(state.elapsedTime));
+            const lifeBonus = state.lives * 200;
+            state.score += 750 + lifeBonus + timeBonus;
+            state.victoryTime = 0;
+            state.mode = "victory";
+            audio.playHarmonicFinale();
+            setTimeout(() => audio.playLatchOpen(), 420);
+            helpers.say(
+              "Master of the Monochord!",
+              `All 5 Levels conquered! Final Score: ${state.score} (+${lifeBonus} life & +${timeBonus} speed bonus).`
             );
           }
         }
@@ -2341,8 +2568,8 @@
       }
     }
 
-    // Levels 3 & 4: Periodic moving tangled warp obstacles on the loft floor
-    if ((state.level === 3 || state.level === 4) && state.playerHitCooldown <= 0) {
+    // Levels 3-5: Periodic moving tangled warp obstacles on the loft floor
+    if (state.level >= 3 && state.playerHitCooldown <= 0) {
       const loftObs = getLevel3LoftObstacles();
       for (const ob of loftObs) {
         if (Math.hypot(p.x - ob.x, p.y - ob.y) < ob.r + 11) {
@@ -2393,6 +2620,10 @@
       drawLevel2CompleteOverlay();
     } else if (state.mode === "level3_complete") {
       drawLevel3CompleteOverlay();
+    } else if (state.mode === "level4_complete") {
+      drawLevel4CompleteOverlay();
+    } else if (state.mode === "victory") {
+      drawVictoryOverlay();
     } else if (state.mode === "loom") {
       drawLoomOverlay();
     } else if (state.showCodex) {
@@ -2474,6 +2705,10 @@
     // Ornate woven textile runner rug in the center of the floor
     drawFloorRug(312, 370, 336, 76);
 
+    if (state.level === 5) {
+      drawGrandWeavingLoftDecor();
+    }
+
     // Subtle floor destination ring when walking to a clicked point
     if (state.mode === "loft" && state.player.target) {
       const t = state.player.target;
@@ -2494,9 +2729,44 @@
     drawWoodenLoftBridge();
     drawHangingSkeins();
 
-    // 6. Warm Candle Sconces
+    // Warm Candle Sconces
     drawCandleSconce(166, 178);
     drawCandleSconce(754, 168);
+  }
+
+  function drawGrandWeavingLoftDecor() {
+    ctx.save();
+    // Grand golden resonance circle inlaid around the Great Loom dais
+    const pulse = 0.45 + 0.3 * Math.sin(state.time * 2.8);
+    ctx.strokeStyle = `rgba(243, 207, 122, ${pulse})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(566, 364, 108, 28, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(60, 200, 216, ${pulse * 0.7})`;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(566, 364, 128, 34, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Ceremonial multi-color harmonic garlands draped along upper rafters
+    const garlandCols = ["#e05a52", "#e8a838", "#3cc8d8", "#f3cf7a"];
+    for (let g = 0; g < 4; g++) {
+      const gx1 = 68 + g * 218;
+      const gx2 = gx1 + 196;
+      ctx.strokeStyle = garlandCols[g];
+      ctx.lineWidth = 2.2;
+      ctx.globalAlpha = 0.78;
+      ctx.beginPath();
+      ctx.moveTo(gx1, 70);
+      ctx.quadraticCurveTo((gx1 + gx2) / 2, 102 + Math.sin(state.time * 2 + g) * 3, gx2, 70);
+      ctx.stroke();
+      ctx.fillStyle = PALETTE.brassBright;
+      ctx.beginPath();
+      ctx.arc((gx1 + gx2) / 2, 87 + Math.sin(state.time * 2 + g) * 1.5, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   function drawWallTapestry(x, y, w, h) {
@@ -3363,6 +3633,18 @@
           ctx.closePath();
           ctx.fill();
         }
+        if (state.level === 5 && state.mode === "loft" && !state.paused && (!state.hoveredHotspot || state.hoveredHotspot.id !== "great_loom")) {
+          const by = y - 34 + Math.sin(state.time * 3.2) * 3;
+          ctx.fillStyle = "rgba(28, 20, 14, 0.94)";
+          ctx.fillRect(x + w / 2 - 80, by, 160, 22);
+          ctx.strokeStyle = "#f3cf7a";
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(x + w / 2 - 80, by, 160, 22);
+          ctx.fillStyle = "#ffe599";
+          ctx.font = "bold 11.5px 'Segoe UI', system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("Level 5: Grand Loom [E]", x + w / 2, by + 15);
+        }
       }
     }
 
@@ -3726,14 +4008,16 @@
           ? "LEVEL 2 GOAL"
           : state.level === 4
             ? "SHIFTING LOOM"
-            : "LOOM PROGRESS",
+            : state.level === 5
+              ? "GRAND TRIAL"
+              : "LOOM PROGRESS",
       px + 64,
       py + 18
     );
 
     ctx.fillStyle =
       state.flags.tapestryCompleted ||
-      ((state.level === 1 || state.level === 2 || state.level === 4) && isLoomSolved())
+      ((state.level === 1 || state.level === 2 || state.level === 4 || state.level === 5) && isLoomSolved())
         ? "#84d198"
         : PALETTE.parchment;
     ctx.font = "13px Georgia, serif";
@@ -3747,12 +4031,16 @@
             ? "1:3 & 2:3 Done!"
             : "Tune 1:3 & 2:3"
           : state.level === 4
-            ? state.flags.tapestryCompleted
-              ? "All 4 Mastered!"
+            ? state.flags.level4Done
+              ? "Shifting Done!"
               : `${getLevel4ShiftState().set.name} · ${Math.ceil(getLevel4ShiftState().timeLeft)}s`
-            : state.flags.level3Done || state.flags.tapestryCompleted
-              ? "G1278 Woven!"
-              : `Parts: ${Math.min(3, readyCount)} / 3`;
+            : state.level === 5
+              ? state.flags.tapestryCompleted
+                ? "Grand Master!"
+                : `Obj ${state.level5Objective + 1}/3 · ${getActiveLoomStrings().filter((_, idx) => evaluateBridgeDivision(idx).isMatch).length}/4`
+              : state.flags.level3Done || state.flags.tapestryCompleted
+                ? "G1278 Woven!"
+                : `Parts: ${Math.min(3, readyCount)} / 3`;
     ctx.fillText(statusText, px + 64, py + 37);
   }
 
@@ -3850,7 +4138,9 @@
           ? "LEVEL 2: COLORFUL BARRIERS — 1:3 & 2:3"
           : state.level === 3
             ? "LEVEL 3: TANGLED WARP — 4 STRINGS & TIMED SNARES"
-            : "LEVEL 4: THE SHIFTING LOOM — MULTI-NODE HARMONY",
+            : state.level === 4
+              ? "LEVEL 4: THE SHIFTING LOOM — MULTI-NODE HARMONY"
+              : "LEVEL 5: MASTER OF THE MONOCHORD — GRAND TRIAL",
       board.x + 24,
       board.y + 34
     );
@@ -3864,7 +4154,9 @@
           ? "Red, Amber & Cyan barriers cycle across the warp! Reposition bridges quickly to lock 1:3 and 2:3."
           : state.level === 3
             ? "Tune all 4 bridges (3:4, 2:3, 1:2, 1:3) around the moving tangled warp snares, then press Enter to weave!"
-            : "7-node monochord: faster barriers, moving knots & shifting target sets! Tune all 4 cleanly, then press Enter.",
+            : state.level === 4
+              ? "7-node monochord: faster barriers, moving knots & shifting target sets! Tune all 4 cleanly, then press Enter."
+              : "Complete all 3 ratio objectives (I · II · III) past Red/Amber/Cyan barriers & tangled warp snares!",
       board.x + 24,
       board.y + 54
     );
@@ -3903,10 +4195,10 @@
       ctx.fillText(state.level === 1 && n.label === "1:2" ? "1:2 (GOAL)" : n.label, nx, 116);
     });
 
-    // Levels 2 & 4: Activated Tangled Warp Threads + Cycling Red/Amber/Cyan Barriers
+    // Levels 2, 4 & 5: Activated Tangled Warp Threads + Cycling Red/Amber/Cyan Barriers
     const activeStrings = getActiveLoomStrings();
     let activeBarrier = null;
-    if (state.level === 2 || state.level === 4) {
+    if (state.level === 2 || state.level === 4 || state.level === 5) {
       activeBarrier = getBarrierState();
       const ph = activeBarrier.phase;
 
@@ -3976,7 +4268,7 @@
       });
     }
 
-    if (state.level === 3 || state.level === 4) {
+    if (state.level >= 3) {
       const tunedCount = activeStrings.filter((_, idx) => evaluateBridgeDivision(idx).isMatch).length;
       if (tunedCount > 0) {
         ctx.save();
@@ -4347,7 +4639,45 @@
       );
     }
 
-    // Shuttle resting ready or gliding across the weft during weaving (Levels 3 & 4)
+    // Level 5: Fast Barrier + 3 Objective Completion Seals Strip
+    if (state.level === 5) {
+      const b = activeBarrier || getBarrierState();
+      const stripY = board.y + board.h - 80;
+      const barrierW = 248;
+
+      ctx.fillStyle = "#18100b";
+      ctx.fillRect(board.x + 24, stripY, barrierW, 20);
+      ctx.strokeStyle = b.phase.color;
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(board.x + 24, stripY, barrierW, 20);
+      ctx.fillStyle = b.phase.fill;
+      ctx.fillRect(board.x + 26, stripY + 2, Math.max(0, (barrierW - 4) * (1 - b.progress)), 16);
+      ctx.fillStyle = "#fff6e5";
+      ctx.font = "bold 10px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        `${b.phase.name} (${b.armed ? "ACTIVE" : "WARN"} ${b.timeLeft.toFixed(1)}s)`,
+        board.x + 24 + barrierW / 2,
+        stripY + 13.5
+      );
+
+      const pillStartX = board.x + 24 + barrierW + 10;
+      const pillW = (board.w - 48 - barrierW - 22) / 3;
+      LEVEL5_OBJECTIVES.forEach((obj, idx) => {
+        const ox = pillStartX + idx * (pillW + 6);
+        const isDone = state.level5CompletedObjs[idx];
+        const isCurr = idx === state.level5Objective && !isDone;
+        ctx.fillStyle = isDone ? "#1c4229" : isCurr ? "#3a2815" : "#18100b";
+        ctx.fillRect(ox, stripY, pillW, 20);
+        ctx.strokeStyle = isDone ? "#6ee794" : isCurr ? "#f3cf7a" : "#4d3726";
+        ctx.lineWidth = isCurr || isDone ? 1.5 : 1;
+        ctx.strokeRect(ox, stripY, pillW, 20);
+        ctx.fillStyle = isDone ? "#b8f9cb" : isCurr ? "#ffe599" : "#8b7c65";
+        ctx.fillText(`${isDone ? "✓ " : ""}${obj.shortName}`, ox + pillW / 2, stripY + 13.5);
+      });
+    }
+
+    // Shuttle resting ready or gliding across the weft during weaving (Levels 3-5)
     const shuttleX = state.loom.weaving
       ? stringLeft + Math.abs(Math.sin(state.loom.weaveProgress * Math.PI * 5)) * stringLen
       : board.x + 88;
@@ -4365,7 +4695,7 @@
     ctx.fillRect(shuttleX - 9, shuttleY - 2.5, 18, 5);
     ctx.restore();
 
-    // Weave Tapestry Button (Level 2)
+    // Action / Weave Tapestry Button (Levels 3-5)
     const weaveBtn = { x: board.x + board.w / 2 - 115, y: board.y + board.h - 54, w: 230, h: 38 };
     ctx.fillStyle = solved ? "#2d5a3b" : "#241911";
     ctx.fillRect(weaveBtn.x, weaveBtn.y, weaveBtn.w, weaveBtn.h);
@@ -4375,15 +4705,20 @@
     ctx.fillStyle = solved ? "#f3ffef" : "#8b7c65";
     ctx.font = "bold 14px Georgia, serif";
     ctx.textAlign = "center";
-    ctx.fillText(
-      state.loom.weaving
-        ? "Weaving G1278 Tapestry..."
+    const actionLabel = state.loom.weaving
+      ? state.level === 5
+        ? "Weaving Masterpiece Crown..."
+        : "Weaving G1278 Tapestry..."
+      : state.level === 5
+        ? solved
+          ? state.level5Objective < LEVEL5_OBJECTIVES.length - 1
+            ? `Lock Objective ${state.level5Objective + 1}/3 [Enter]`
+            : "Crown Masterpiece [Enter]"
+          : `Objective ${state.level5Objective + 1}/3: Tune All 4`
         : solved
-        ? "Weave G1278 Tapestry [Enter]"
-        : "Tune All 4 Strings to Weave",
-      weaveBtn.x + weaveBtn.w / 2,
-      weaveBtn.y + 24
-    );
+          ? "Weave G1278 Tapestry [Enter]"
+          : "Tune All 4 Strings to Weave";
+    ctx.fillText(actionLabel, weaveBtn.x + weaveBtn.w / 2, weaveBtn.y + 24);
   }
 
   // ------------------------------------------------------------------------
@@ -4656,6 +4991,213 @@
     ctx.fillText("Continue to Level 4", 390, 368);
     ctx.fillStyle = PALETTE.parchment;
     ctx.fillText("Replay Level 3", 578, 368);
+  }
+
+  function drawLevel4CompleteOverlay() {
+    ctx.fillStyle = "rgba(10, 7, 5, 0.78)";
+    ctx.fillRect(0, 0, CANVAS_W, 468);
+
+    const cx = CANVAS_W / 2;
+    ctx.fillStyle = "rgba(28, 20, 14, 0.96)";
+    ctx.fillRect(cx - 245, 114, 490, 292);
+    ctx.strokeStyle = "#f3cf7a";
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(cx - 245, 114, 490, 292);
+
+    ctx.fillStyle = "#ffe599";
+    ctx.font = "bold 12px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("LEVEL 4 COMPLETE", cx, 148);
+
+    ctx.fillStyle = PALETTE.brassBright;
+    ctx.font = "bold 26px Georgia, serif";
+    ctx.fillText("The Shifting Loom Mastered!", cx, 184);
+
+    ctx.fillStyle = PALETTE.parchment;
+    ctx.font = "14px 'Segoe UI', system-ui, sans-serif";
+    drawWrappedText(
+      "You adapted to faster Red, Amber & Cyan barriers, swept past moving warp knots, and solved shifting target ratios! Final challenge ahead: Level 5 — Master of the Monochord.",
+      cx - 195,
+      224,
+      390,
+      22
+    );
+
+    ctx.fillStyle = "#f3cf7a";
+    ctx.font = "bold 14px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(`Score: ${state.score}  ·  Lives: ${state.lives}/${state.maxLives}  ·  Time: ${formatTimer(state.elapsedTime)}`, cx, 304);
+
+    // Continue & Replay buttons
+    ctx.fillStyle = "#244a30";
+    ctx.fillRect(300, 342, 180, 42);
+    ctx.strokeStyle = "#6ee794";
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(300, 342, 180, 42);
+
+    ctx.fillStyle = "#3b2a1c";
+    ctx.fillRect(496, 342, 164, 42);
+    ctx.strokeStyle = PALETTE.brass;
+    ctx.strokeRect(496, 342, 164, 42);
+
+    ctx.fillStyle = "#ecfff1";
+    ctx.font = "bold 14px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("Continue to Level 5", 390, 368);
+    ctx.fillStyle = PALETTE.parchment;
+    ctx.fillText("Replay Level 4", 578, 368);
+  }
+
+  function drawVictoryOverlay() {
+    const t = state.victoryTime;
+    const cx = CANVAS_W / 2;
+    const cy = 232;
+
+    // Deep astral backdrop + golden radiance
+    const bgGrad = ctx.createRadialGradient(cx, cy, 20, cx, cy, 500);
+    bgGrad.addColorStop(0, "rgba(48, 32, 14, 0.90)");
+    bgGrad.addColorStop(0.55, "rgba(18, 20, 42, 0.90)");
+    bgGrad.addColorStop(1, "rgba(8, 6, 12, 0.94)");
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, CANVAS_W, 468);
+
+    // Rotating celestial golden starburst beams
+    ctx.save();
+    ctx.translate(cx, cy);
+    for (let r = 0; r < 18; r++) {
+      const ang = (r * Math.PI * 2) / 18 + t * 0.16;
+      ctx.fillStyle = r % 2 === 0 ? "rgba(243, 207, 122, 0.08)" : "rgba(60, 200, 216, 0.05)";
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(ang - 0.06) * 520, Math.sin(ang - 0.06) * 520);
+      ctx.lineTo(Math.cos(ang + 0.06) * 520, Math.sin(ang + 0.06) * 520);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 4 Singing Monochord Waves across the sky
+    const waveCols = ["#e05a52", "#e8a838", "#3cc8d8", "#ffe599"];
+    waveCols.forEach((col, wi) => {
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      const baseY = 92 + wi * 94;
+      for (let px = 0; px <= CANVAS_W; px += 14) {
+        const wy = baseY + Math.sin(px * 0.018 + t * (2.2 + wi * 0.45) + wi) * 16;
+        if (px === 0) ctx.moveTo(px, wy);
+        else ctx.lineTo(px, wy);
+      }
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // Expanding harmonic resonance shockwave rings
+    for (let ring = 0; ring < 3; ring++) {
+      const p = (t * 0.48 + ring * 0.333) % 1;
+      ctx.save();
+      ctx.strokeStyle = `rgba(243, 207, 122, ${(1 - p) * 0.55})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(cx, cy - 18, 46 + p * 235, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Floating golden victory sparks & stars
+    const sparkCols = ["#ffe599", "#94f2b1", "#8ef1fc", "#ffb6b1"];
+    for (let s = 0; s < 28; s++) {
+      const phase = s * 1.37;
+      const sx = ((s * 97 + Math.sin(t * 1.4 + phase) * 34 + t * 18) % (CANVAS_W - 40)) + 20;
+      const sy = 450 - ((t * (38 + (s % 5) * 9) + s * 41) % 430);
+      const rad = 1.8 + 1.4 * Math.sin(t * 5 + phase);
+      ctx.fillStyle = sparkCols[s % sparkCols.length];
+      ctx.beginPath();
+      ctx.arc(sx, sy, Math.max(0.8, rad), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Centerpiece Trophy Scroll Card
+    ctx.fillStyle = "rgba(25, 17, 12, 0.94)";
+    ctx.fillRect(cx - 260, 74, 520, 356);
+    ctx.strokeStyle = PALETTE.brassBright;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(cx - 260, 74, 520, 356);
+    ctx.strokeStyle = "rgba(110, 231, 148, 0.45)";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(cx - 252, 82, 504, 340);
+
+    // Animated rotating golden compass star crest at top
+    ctx.save();
+    ctx.translate(cx, 118);
+    ctx.rotate(t * 0.65);
+    ctx.fillStyle = "#ffe599";
+    for (let p = 0; p < 8; p++) {
+      ctx.rotate(Math.PI / 4);
+      ctx.beginPath();
+      ctx.moveTo(0, -18);
+      ctx.lineTo(4, -5);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(-4, -5);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.fillStyle = "#94f2b1";
+    ctx.font = "bold 12px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("VICTORY · ALL 5 LEVELS & GRAND TRIALS COMPLETED", cx, 152);
+
+    ctx.fillStyle = PALETTE.brassBright;
+    ctx.font = "bold 28px Georgia, serif";
+    ctx.fillText("Master of the Monochord", cx, 186);
+
+    ctx.fillStyle = PALETTE.parchment;
+    ctx.font = "13.5px 'Segoe UI', system-ui, sans-serif";
+    drawWrappedText(
+      "Through First Threads, Colorful Barriers, Tangled Warps, the Shifting Loom, and all three Grand Monochord Trials, every sacred ratio rings true across the Grand Weaving Loft!",
+      cx - 214,
+      216,
+      428,
+      21
+    );
+
+    // Score & Mastery Telemetry Banner
+    ctx.fillStyle = "#1c130d";
+    ctx.fillRect(cx - 210, 294, 420, 56);
+    ctx.strokeStyle = PALETTE.brass;
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(cx - 210, 294, 420, 56);
+
+    ctx.fillStyle = "#ffe599";
+    ctx.font = "bold 15px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(`Final Score: ${state.score}   ·   Time: ${formatTimer(state.elapsedTime)}`, cx, 318);
+    ctx.fillStyle = "#94f2b1";
+    ctx.font = "bold 12px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(
+      `Lives Remaining: ${state.lives}/${state.maxLives}   ·   Grand Objectives: 3/3 Crowned`,
+      cx,
+      338
+    );
+
+    // Play Again & Admire Grand Loft buttons
+    ctx.fillStyle = "#3b2a1c";
+    ctx.fillRect(315, 376, 155, 42);
+    ctx.strokeStyle = PALETTE.brass;
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(315, 376, 155, 42);
+
+    ctx.fillStyle = "#244a30";
+    ctx.fillRect(490, 376, 155, 42);
+    ctx.strokeStyle = "#6ee794";
+    ctx.strokeRect(490, 376, 155, 42);
+
+    ctx.fillStyle = PALETTE.parchment;
+    ctx.font = "bold 14px Georgia, serif";
+    ctx.fillText("Play Again", 392, 402);
+    ctx.fillStyle = "#ecfff1";
+    ctx.fillText("Admire Grand Loft", 567, 402);
   }
 
   function drawEpilogueOverlay() {
