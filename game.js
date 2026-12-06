@@ -2994,8 +2994,8 @@
       ctx.lineTo(nx, 356);
       ctx.stroke();
 
-      ctx.fillStyle = isHoverCol ? PALETTE.brassBright : PALETTE.brass;
-      ctx.fillText(n.label, nx, 116);
+      ctx.fillStyle = isHoverCol ? PALETTE.brassBright : state.level === 1 && n.label === "1:2" ? "#94f2b1" : PALETTE.brass;
+      ctx.fillText(state.level === 1 && n.label === "1:2" ? "1:2 (GOAL)" : n.label, nx, 116);
     });
 
     // Subtle harmonic weft threads connecting tuned strings vertically (Level 2 only)
@@ -3263,7 +3263,13 @@
 
     ctx.font = "italic 13px Georgia, serif";
     ctx.fillStyle = "#5c412c";
-    ctx.fillText("Pythagorean String Ratios of the Celestial Tapestry", mx + mw / 2, my + 66);
+    ctx.fillText(
+      state.level === 1
+        ? "Level 1: First Threads — Divide the single string at 1:2 (Halfway)"
+        : "Pythagorean String Ratios of the Celestial Tapestry",
+      mx + mw / 2,
+      my + 66
+    );
 
     const rows = [
       { color: "#c8463e", title: "I · Crimson Warp", ratio: "3 : 4  (Diatessaron · Fourth)" },
