@@ -604,6 +604,7 @@
   };
 
   const SCORE_SAVE_KEY = "g1278_loom_score_v1";
+  const LEVEL_TIME_LIMITS = { 1: 90, 2: 120, 3: 180, 4: 150, 5: 180 };
 
   function loadSavedScoreData() {
     try {
@@ -629,6 +630,9 @@
       time: 0,
       elapsedTime: 0,
       levelStartTime: 0,
+      levelTimeLimit: LEVEL_TIME_LIMITS[1],
+      levelTimeRemaining: LEVEL_TIME_LIMITS[1],
+      loseReason: null,
       level1CompleteTimer: 0,
       level2CompleteTimer: 0,
       barrierTime: 0,
@@ -1128,6 +1132,53 @@
     }
   }
 
+  function triggerGameOver(reason, title, desc) {
+    state.loseReason = reason || "collisions";
+    state.mode = "gameover";
+    state.loom.draggingString = -1;
+    state.loom.weaving = false;
+    state.player.target = null;
+    for (const k of Object.keys(keys)) keys[k] = false;
+    saveCurrentScore();
+    audio.playCollision();
+    helpers.say(title, desc);
+    syncHUD();
+  }
+
+  function retryCurrentLevel() {
+    const lvl = state.level;
+    const savedScore = state.score;
+    const wasStrung = state.flags.loomStrung;
+    state.lives = state.maxLives;
+    state.loseReason = null;
+    state.paused = false;
+    if (lvl <= 1) {
+      resetGame();
+      state.mode = "loom";
+      return;
+    }
+    if (lvl === 2) {
+      advanceToLevel2();
+      state.score = savedScore;
+      state.mode = "loom";
+    } else if (lvl === 3) {
+      advanceToLevel3();
+      state.score = savedScore;
+      state.flags.loomStrung = wasStrung;
+      state.mode = wasStrung ? "loom" : "loft";
+    } else if (lvl === 4) {
+      advanceToLevel4();
+      state.score = savedScore;
+      state.mode = "loom";
+    } else {
+      advanceToLevel5();
+      state.score = savedScore;
+      state.mode = "loom";
+    }
+    saveCurrentScore();
+    syncHUD();
+  }
+
   function resetGame() {
     state = createInitialState();
     state.mode = "loft";
@@ -1138,6 +1189,9 @@
 
   function resetLoomBridges(notches, bridgeRatios) {
     state.levelStartTime = state.elapsedTime;
+    state.levelTimeLimit = LEVEL_TIME_LIMITS[state.level] || 150;
+    state.levelTimeRemaining = state.levelTimeLimit;
+    state.loseReason = null;
     state.levelHits = 0;
     state.lastBarrierRound = 0;
     state.barrierHitThisRound = false;
@@ -1478,9 +1532,14 @@
   function syncHUD() {
     if (!hudEls.level) return;
     const data = computeHudData();
-    const timerStr = formatTimer(state.elapsedTime);
+    const timerStr = formatTimer(state.levelTimeRemaining);
+    const isLowTime =
+      state.levelTimeRemaining <= 15 &&
+      state.levelTimeRemaining > 0 &&
+      state.mode !== "gameover" &&
+      !state.flags.tapestryCompleted;
     const hearts = Array.from({ length: state.maxLives }, (_, i) => (i < state.lives ? "\u2665" : "\u2661")).join(" ");
-    const snapshot = `${data.level}|${data.objective}|${data.targetRatio}|${data.progressPct}|${timerStr}|${state.lives}|${state.score}|${state.paused}|${state.mode}`;
+    const snapshot = `${data.level}|${data.objective}|${data.targetRatio}|${data.progressPct}|${timerStr}|${isLowTime}|${state.lives}|${state.score}|${state.paused}|${state.mode}`;
     if (snapshot === lastHudSnapshot) return;
     lastHudSnapshot = snapshot;
 
@@ -1490,6 +1549,8 @@
     hudEls.progressBar.style.width = `${data.progressPct}%`;
     hudEls.progressText.textContent = `${data.progressPct}%`;
     hudEls.timer.textContent = timerStr;
+    hudEls.timer.classList.toggle("is-low", isLowTime);
+    hudEls.timer.title = `Level Time Left: ${timerStr} · Total Elapsed: ${formatTimer(state.elapsedTime)}`;
     hudEls.lives.textContent = hearts;
     hudEls.lives.classList.toggle("is-low", state.lives <= 1 && state.lives > 0);
     hudEls.lives.setAttribute("aria-label", `${state.lives} of ${state.maxLives} lives remaining`);
@@ -1921,10 +1982,11 @@
     addScore(-50, "penalties");
     audio.playCollision();
     if (state.lives <= 0) {
-      state.loom.draggingString = -1;
-      state.mode = "gameover";
-      saveCurrentScore();
-      helpers.say("Dissonance Shatter", "The warp threads snapped under discordant tension. Press Restart to try again.");
+      triggerGameOver(
+        "dissonance",
+        "Dissonance Shatter",
+        "Too many out-of-tune weaves snapped the warp threads! Retry this level or restart."
+      );
     } else {
       helpers.say(
         "Dissonant Weave (-1 Life, -50 pts)",
@@ -2006,9 +2068,12 @@
     }
 
     if (state.mode === "gameover") {
-      if (pointInRect(pos.x, pos.y, { x: 382, y: 316, w: 196, h: 44 })) {
-        resetGame();
+      if (pointInRect(pos.x, pos.y, { x: 295, y: 330, w: 175, h: 42 })) {
+        retryCurrentLevel();
         audio.playPluck(330, 0.8, 0.15);
+      } else if (pointInRect(pos.x, pos.y, { x: 490, y: 330, w: 175, h: 42 })) {
+        resetGame();
+        audio.playPluck(220, 0.8, 0.15);
       }
       return;
     }
@@ -2018,8 +2083,7 @@
         advanceToLevel2();
         audio.playPickup();
       } else if (pointInRect(pos.x, pos.y, { x: 496, y: 342, w: 164, h: 42 })) {
-        resetGame();
-        state.mode = "loom";
+        retryCurrentLevel();
       }
       return;
     }
@@ -2029,8 +2093,7 @@
         advanceToLevel3();
         audio.playPickup();
       } else if (pointInRect(pos.x, pos.y, { x: 496, y: 342, w: 164, h: 42 })) {
-        advanceToLevel2();
-        state.mode = "loom";
+        retryCurrentLevel();
       }
       return;
     }
@@ -2040,8 +2103,7 @@
         advanceToLevel4();
         audio.playPickup();
       } else if (pointInRect(pos.x, pos.y, { x: 496, y: 342, w: 164, h: 42 })) {
-        advanceToLevel3();
-        state.mode = "loom";
+        retryCurrentLevel();
       }
       return;
     }
@@ -2051,17 +2113,19 @@
         advanceToLevel5();
         audio.playPickup();
       } else if (pointInRect(pos.x, pos.y, { x: 496, y: 342, w: 164, h: 42 })) {
-        advanceToLevel4();
-        state.mode = "loom";
+        retryCurrentLevel();
       }
       return;
     }
 
     if (state.mode === "victory") {
-      if (pointInRect(pos.x, pos.y, { x: 315, y: 376, w: 155, h: 42 })) {
-        resetGame();
+      if (pointInRect(pos.x, pos.y, { x: 249, y: 376, w: 146, h: 42 })) {
+        retryCurrentLevel();
         audio.playPluck(330, 0.8, 0.15);
-      } else if (pointInRect(pos.x, pos.y, { x: 490, y: 376, w: 155, h: 42 })) {
+      } else if (pointInRect(pos.x, pos.y, { x: 407, y: 376, w: 146, h: 42 })) {
+        resetGame();
+        audio.playPluck(220, 0.8, 0.15);
+      } else if (pointInRect(pos.x, pos.y, { x: 565, y: 376, w: 146, h: 42 })) {
         state.mode = "loft";
       }
       return;
@@ -2421,13 +2485,18 @@
       return;
     }
 
+    if (e.shiftKey && key === "r") {
+      resetGame();
+      audio.playPluck(220, 0.8, 0.15);
+      return;
+    }
+
     if (state.mode === "level1_complete") {
       if (key === "enter" || key === " ") {
         advanceToLevel2();
         audio.playPickup();
       } else if (key === "r") {
-        resetGame();
-        state.mode = "loom";
+        retryCurrentLevel();
       }
       return;
     }
@@ -2437,8 +2506,7 @@
         advanceToLevel3();
         audio.playPickup();
       } else if (key === "r") {
-        advanceToLevel2();
-        state.mode = "loom";
+        retryCurrentLevel();
       }
       return;
     }
@@ -2448,8 +2516,7 @@
         advanceToLevel4();
         audio.playPickup();
       } else if (key === "r") {
-        advanceToLevel3();
-        state.mode = "loom";
+        retryCurrentLevel();
       }
       return;
     }
@@ -2459,24 +2526,29 @@
         advanceToLevel5();
         audio.playPickup();
       } else if (key === "r") {
-        advanceToLevel4();
-        state.mode = "loom";
+        retryCurrentLevel();
       }
       return;
     }
 
     if (state.mode === "victory") {
-      if (key === "enter" || key === " " || key === "r") {
-        resetGame();
+      if (key === "enter" || key === " ") {
+        retryCurrentLevel();
         audio.playPluck(330, 0.8, 0.15);
+      } else if (key === "r") {
+        resetGame();
+        audio.playPluck(220, 0.8, 0.15);
       }
       return;
     }
 
     if (state.mode === "gameover") {
-      if (key === "enter" || key === " " || key === "r") {
-        resetGame();
+      if (key === "enter" || key === " ") {
+        retryCurrentLevel();
         audio.playPluck(330, 0.8, 0.15);
+      } else if (key === "r") {
+        resetGame();
+        audio.playPluck(220, 0.8, 0.15);
       }
       return;
     }
@@ -2484,6 +2556,9 @@
     if (state.paused) {
       if (key === "escape" || key === "enter" || key === " ") {
         togglePause();
+      } else if (key === "r") {
+        resetGame();
+        audio.playPluck(220, 0.8, 0.15);
       }
       return;
     }
@@ -2675,13 +2750,12 @@
       audio.playCollision();
 
       if (state.lives <= 0) {
-        state.mode = "gameover";
-        saveCurrentScore();
-        helpers.say(
-          hit.kind === "barrier" ? "Phase Barrier Shatter" : "Tangled Snare!",
+        triggerGameOver(
+          "collisions",
+          hit.kind === "barrier" ? "Phase Barrier Shatter" : "Collision Limit Exceeded",
           hit.kind === "barrier"
-            ? "Too many color barrier strikes unraveled the warp threads!"
-            : "The tangled warp knots snapped your monochord strings!"
+            ? "Exceeded allowed collision limit against color barriers!"
+            : "Exceeded allowed collision limit with tangled warp knots!"
         );
         return true;
       }
@@ -2715,9 +2789,11 @@
         addScore(-30, "penalties");
         audio.playCollision();
         if (state.lives <= 0) {
-          state.mode = "gameover";
-          saveCurrentScore();
-          helpers.say("Tangled Snare!", "Caught by the moving warp threads in the loft!");
+          triggerGameOver(
+            "collisions",
+            "Collision Limit Exceeded",
+            "Caught too many times by moving warp threads in the loft!"
+          );
           return;
         }
         helpers.say(
@@ -2739,6 +2815,17 @@
     }
     if (state.mode === "loft" || state.mode === "loom") {
       state.elapsedTime += dt;
+      if (!state.flags.tapestryCompleted && !state.loom.weaving) {
+        state.levelTimeRemaining = Math.max(0, state.levelTimeRemaining - dt);
+        if (state.levelTimeRemaining <= 0) {
+          triggerGameOver(
+            "timeout",
+            "Time Expired!",
+            "You ran out of time before completing all required ratio puzzles!"
+          );
+          return;
+        }
+      }
       if (state.level >= 3 && !state.flags.tapestryCompleted) {
         state.tangledTime += dt;
         state.playerHitCooldown = Math.max(0, state.playerHitCooldown - dt);
@@ -5400,9 +5487,9 @@
 
     ctx.fillStyle = "#ecfff1";
     ctx.font = "bold 14px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("Continue to Level 2", 390, 368);
+    ctx.fillText("Next Level → [Enter]", 390, 368);
     ctx.fillStyle = PALETTE.parchment;
-    ctx.fillText("Replay Level 1", 578, 368);
+    ctx.fillText("Retry Level 1 [R]", 578, 368);
   }
 
   function drawLevel2CompleteOverlay() {
@@ -5453,9 +5540,9 @@
 
     ctx.fillStyle = "#ecfff1";
     ctx.font = "bold 14px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("Continue to Level 3", 390, 368);
+    ctx.fillText("Next Level → [Enter]", 390, 368);
     ctx.fillStyle = PALETTE.parchment;
-    ctx.fillText("Replay Level 2", 578, 368);
+    ctx.fillText("Retry Level 2 [R]", 578, 368);
   }
 
   function drawLevel3CompleteOverlay() {
@@ -5506,9 +5593,9 @@
 
     ctx.fillStyle = "#ecfff1";
     ctx.font = "bold 14px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("Continue to Level 4", 390, 368);
+    ctx.fillText("Next Level → [Enter]", 390, 368);
     ctx.fillStyle = PALETTE.parchment;
-    ctx.fillText("Replay Level 3", 578, 368);
+    ctx.fillText("Retry Level 3 [R]", 578, 368);
   }
 
   function drawLevel4CompleteOverlay() {
@@ -5559,9 +5646,9 @@
 
     ctx.fillStyle = "#ecfff1";
     ctx.font = "bold 14px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("Continue to Level 5", 390, 368);
+    ctx.fillText("Next Level → [Enter]", 390, 368);
     ctx.fillStyle = PALETTE.parchment;
-    ctx.fillText("Replay Level 4", 578, 368);
+    ctx.fillText("Retry Level 4 [R]", 578, 368);
   }
 
   function drawVictoryOverlay() {
@@ -5711,23 +5798,30 @@
       351
     );
 
-    // Play Again & Admire Grand Loft buttons
-    ctx.fillStyle = "#3b2a1c";
-    ctx.fillRect(315, 376, 155, 42);
-    ctx.strokeStyle = PALETTE.brass;
-    ctx.lineWidth = 1.8;
-    ctx.strokeRect(315, 376, 155, 42);
-
+    // Retry Level 5, Instant Restart & Admire Grand Loft buttons
     ctx.fillStyle = "#244a30";
-    ctx.fillRect(490, 376, 155, 42);
+    ctx.fillRect(249, 376, 146, 42);
     ctx.strokeStyle = "#6ee794";
-    ctx.strokeRect(490, 376, 155, 42);
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(249, 376, 146, 42);
 
-    ctx.fillStyle = PALETTE.parchment;
-    ctx.font = "bold 14px Georgia, serif";
-    ctx.fillText("Play Again", 392, 402);
+    ctx.fillStyle = "#3b2a1c";
+    ctx.fillRect(407, 376, 146, 42);
+    ctx.strokeStyle = PALETTE.brass;
+    ctx.strokeRect(407, 376, 146, 42);
+
+    ctx.fillStyle = "#22344d";
+    ctx.fillRect(565, 376, 146, 42);
+    ctx.strokeStyle = "#3cc8d8";
+    ctx.strokeRect(565, 376, 146, 42);
+
+    ctx.font = "bold 13px 'Segoe UI', system-ui, sans-serif";
     ctx.fillStyle = "#ecfff1";
-    ctx.fillText("Admire Grand Loft", 567, 402);
+    ctx.fillText("Retry Level 5", 322, 402);
+    ctx.fillStyle = PALETTE.parchment;
+    ctx.fillText("Restart Game [R]", 480, 402);
+    ctx.fillStyle = "#c9f5ff";
+    ctx.fillText("Admire Loft", 638, 402);
   }
 
   function drawEpilogueOverlay() {
@@ -5823,48 +5917,79 @@
   }
 
   function drawGameOverOverlay() {
-    ctx.fillStyle = "rgba(18, 8, 8, 0.82)";
+    ctx.fillStyle = "rgba(18, 8, 8, 0.85)";
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
     const cx = CANVAS_W / 2;
-    ctx.fillStyle = "rgba(34, 18, 16, 0.96)";
-    ctx.fillRect(cx - 235, 134, 470, 252);
-    ctx.strokeStyle = "#e05a52";
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(cx - 235, 134, 470, 252);
+    ctx.fillStyle = "rgba(32, 16, 14, 0.97)";
+    ctx.fillRect(cx - 245, 118, 490, 276);
+    ctx.strokeStyle = state.loseReason === "timeout" ? "#e8a838" : "#e05a52";
+    ctx.lineWidth = 2.8;
+    ctx.strokeRect(cx - 245, 118, 490, 276);
 
-    ctx.fillStyle = "#ff8c85";
-    ctx.font = "bold 13px 'Segoe UI', system-ui, sans-serif";
+    const isTimeout = state.loseReason === "timeout";
+    const isDissonance = state.loseReason === "dissonance";
+
+    ctx.fillStyle = isTimeout ? "#ffd782" : "#ff8c85";
+    ctx.font = "bold 12.5px 'Segoe UI', system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("OUT OF LIVES", cx, 168);
+    ctx.fillText(
+      isTimeout
+        ? `TIME RAN OUT · LEVEL ${state.level}`
+        : isDissonance
+          ? `DISSONANCE LIMIT EXCEEDED · LEVEL ${state.level}`
+          : `COLLISION LIMIT EXCEEDED (${state.maxLives}/${state.maxLives}) · LEVEL ${state.level}`,
+      cx,
+      152
+    );
 
-    ctx.fillStyle = "#ffd6d3";
+    ctx.fillStyle = "#ffe5df";
     ctx.font = "bold 26px Georgia, serif";
-    ctx.fillText("Dissonance Shatter", cx, 204);
+    ctx.fillText(
+      isTimeout ? "Out of Time!" : isDissonance ? "Dissonance Shatter" : "Threads Snapped!",
+      cx,
+      188
+    );
 
     ctx.fillStyle = PALETTE.parchment;
     ctx.font = "14px 'Segoe UI', system-ui, sans-serif";
     drawWrappedText(
-      "Too many out-of-tune weaves snapped the harmonic warp. Align every bridge to green before weaving!",
-      cx - 190,
-      238,
-      380,
+      isTimeout
+        ? "The hourglass ran dry before all required ratio puzzles on this level were solved. Move bridges decisively during Cyan & Amber windows!"
+        : isDissonance
+          ? "Too many out-of-tune weave attempts drained your remaining lives. Align every bridge to GREEN before locking!"
+          : "You exceeded the 3 allowed obstacle collisions with active Red barriers or moving tangled warp snares.",
+      cx - 200,
+      222,
+      400,
       21
     );
 
     ctx.fillStyle = "#f3cf7a";
-    ctx.font = "bold 14px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText(`Final Score: ${state.score}  ·  Time: ${formatTimer(state.elapsedTime)}`, cx, 296);
+    ctx.font = "bold 13.5px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(
+      `Score: ${state.score}  ·  Collisions: ${state.levelHits}/${state.maxLives}  ·  Time Left: ${formatTimer(state.levelTimeRemaining)}`,
+      cx,
+      304
+    );
+
+    // Retry Level & Instant Restart buttons
+    ctx.fillStyle = "#244a30";
+    ctx.fillRect(295, 330, 175, 42);
+    ctx.strokeStyle = "#6ee794";
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(295, 330, 175, 42);
 
     ctx.fillStyle = "#4b2422";
-    ctx.fillRect(382, 316, 196, 44);
+    ctx.fillRect(490, 330, 175, 42);
     ctx.strokeStyle = "#ff8c85";
-    ctx.lineWidth = 1.8;
-    ctx.strokeRect(382, 316, 196, 44);
+    ctx.strokeRect(490, 330, 175, 42);
 
+    ctx.font = "bold 14px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillStyle = "#ecfff1";
+    ctx.fillText("Retry Level [Enter]", 382, 356);
     ctx.fillStyle = "#fff1f0";
-    ctx.font = "bold 15px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("Restart Adventure [R]", cx, 343);
+    ctx.fillText("Instant Restart [R]", 577, 356);
   }
 
   // ------------------------------------------------------------------------

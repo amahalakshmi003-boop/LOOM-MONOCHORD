@@ -136,7 +136,9 @@ body {
   font-size: 14px;
 }
 
-.hud-lives.is-low {
+.hud-lives.is-low,
+#hudTimer.is-low {
+  color: var(--ruby);
   animation: pulseLife 1s ease-in-out infinite;
 }
 
