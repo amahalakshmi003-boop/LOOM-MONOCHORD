@@ -351,27 +351,62 @@
     },
   };
 
+  const SCORE_SAVE_KEY = "g1278_loom_score_v1";
+
+  function loadSavedScoreData() {
+    try {
+      const raw = window.localStorage ? window.localStorage.getItem(SCORE_SAVE_KEY) : null;
+      if (!raw) return { score: 0, highScore: 0, level: 1, breakdown: null };
+      const parsed = JSON.parse(raw);
+      return {
+        score: Number(parsed.score) || 0,
+        highScore: Number(parsed.highScore) || 0,
+        level: Number(parsed.level) || 1,
+        breakdown: parsed.breakdown || null,
+      };
+    } catch (_) {
+      return { score: 0, highScore: 0, level: 1, breakdown: null };
+    }
+  }
+
   function createInitialState() {
+    const saved = loadSavedScoreData();
     return {
       mode: "title", // 'title' | 'loft' | 'loom' | 'level1_complete' | 'level2_complete' | 'level3_complete' | 'level4_complete' | 'victory' | 'epilogue' | 'gameover'
       level: 1, // 1 = First Threads, 2 = Colorful Barriers, 3 = Tangled Warp, 4 = The Shifting Loom, 5 = Master of the Monochord
       time: 0,
       elapsedTime: 0,
+      levelStartTime: 0,
       level1CompleteTimer: 0,
       level2CompleteTimer: 0,
       barrierTime: 0,
       barrierHitCooldown: 0,
+      lastBarrierRound: 0,
+      barrierHitThisRound: false,
       tangledTime: 0,
+      avoidanceTimer: 0,
       shiftTime: 0,
       lastShiftIdx: 0,
       level5Objective: 0,
       level5CompletedObjs: [false, false, false],
       victoryTime: 0,
       playerHitCooldown: 0,
+      invalidMoveCooldown: 0,
+      levelHits: 0,
       paused: false,
       lives: 3,
       maxLives: 3,
       score: 0,
+      highScore: saved.highScore || 0,
+      savedRunScore: saved.score || 0,
+      savedRunLevel: saved.level || 1,
+      scoreBreakdown: {
+        ratio: 0,
+        objectives: 0,
+        avoidance: 0,
+        speed: 0,
+        penalties: 0,
+      },
       scoredStrings: [false, false, false, false],
       showCodex: false,
       selectedItem: null,
@@ -505,7 +540,7 @@
           helpers.removeItem("raw_shuttle");
           helpers.addItem("indigo_shuttle");
           state.flags.shuttleDyed = true;
-          state.score += 150;
+          addScore(150, "objectives");
           audio.playPickup();
           helpers.say("Indigo Dye Vat", "You dip the linen shuttle into the simmering woad bath. It emerges stained deep celestial indigo!");
         } else {
@@ -531,7 +566,7 @@
         if (!state.flags.deskChecked) {
           state.flags.deskChecked = true;
           state.flags.codexRead = true;
-          state.score += 100;
+          addScore(100, "objectives");
           helpers.addItem("tuning_fork");
           audio.playPickup();
           helpers.say(
@@ -565,7 +600,7 @@
         }
         if (!state.flags.spindleTaken) {
           state.flags.spindleTaken = true;
-          state.score += 100;
+          addScore(100, "objectives");
           helpers.addItem("raw_shuttle");
           audio.playPickup();
           helpers.say("Spindle Rack", "You take an unbleached Linen Shuttle from the carved pegboard. It needs indigo dye before weaving.");
@@ -629,7 +664,7 @@
         if (hasIndigo && hasSaffron && hasBridge) {
           if (!state.flags.loomStrung) {
             state.flags.loomStrung = true;
-            state.score += 100;
+            addScore(100, "objectives");
             helpers.removeItem("indigo_shuttle");
             helpers.removeItem("saffron_yarn");
             helpers.removeItem("brass_bridge");
@@ -667,7 +702,7 @@
         }
         if (!state.flags.saffronTaken) {
           state.flags.saffronTaken = true;
-          state.score += 100;
+          addScore(100, "objectives");
           helpers.addItem("saffron_yarn");
           audio.playPickup();
           helpers.say("Cedar Basket", "Beneath folded linen swatches, you uncover a bright Saffron Skein!");
@@ -697,7 +732,7 @@
         }
         if (helpers.hasItem("tuning_fork")) {
           state.flags.chestOpened = true;
-          state.score += 200;
+          addScore(200, "objectives");
           helpers.addItem("brass_bridge");
           audio.playLatchOpen();
           helpers.say(
@@ -764,14 +799,97 @@
     },
   };
 
+  function saveCurrentScore() {
+    try {
+      if (!window.localStorage) return;
+      state.highScore = Math.max(state.highScore || 0, state.score);
+      state.savedRunScore = state.score;
+      state.savedRunLevel = state.level;
+      window.localStorage.setItem(
+        SCORE_SAVE_KEY,
+        JSON.stringify({
+          score: state.score,
+          highScore: state.highScore,
+          level: state.level,
+          elapsedTime: Math.floor(state.elapsedTime),
+          mode: state.mode,
+          breakdown: state.scoreBreakdown,
+          savedAt: Date.now(),
+        })
+      );
+    } catch (_) {
+      // Ignore storage quota or sandbox restrictions
+    }
+  }
+
+  function addScore(delta, category = "objectives") {
+    if (!delta) return;
+    if (delta > 0) {
+      state.score += delta;
+      if (state.scoreBreakdown && Object.prototype.hasOwnProperty.call(state.scoreBreakdown, category)) {
+        state.scoreBreakdown[category] += delta;
+      }
+    } else {
+      const actualLoss = Math.min(state.score, Math.abs(delta));
+      state.score = Math.max(0, state.score + delta);
+      if (state.scoreBreakdown) {
+        state.scoreBreakdown.penalties += actualLoss;
+      }
+    }
+    state.highScore = Math.max(state.highScore || 0, state.score);
+    saveCurrentScore();
+    syncHUD();
+  }
+
+  function calcLevelSpeedBonus(parSeconds, maxBonus) {
+    const levelElapsed = Math.max(0, state.elapsedTime - state.levelStartTime);
+    const windowLen = parSeconds * 1.8;
+    const factor = Math.max(0, Math.min(1, (windowLen - levelElapsed) / windowLen));
+    return Math.round(maxBonus * factor);
+  }
+
+  function awardLevelCompletionBonus(basePts, parSeconds, maxSpeedBonus, lifeUnitBonus) {
+    const speedBonus = calcLevelSpeedBonus(parSeconds, maxSpeedBonus);
+    const avoidBonus = state.level >= 2 && state.levelHits === 0 ? 100 + state.level * 25 : 0;
+    const lifeBonus = state.lives * lifeUnitBonus;
+    addScore(basePts + lifeBonus, "objectives");
+    if (speedBonus > 0) addScore(speedBonus, "speed");
+    if (avoidBonus > 0) addScore(avoidBonus, "avoidance");
+    return {
+      totalBonus: basePts + lifeBonus + speedBonus + avoidBonus,
+      speedBonus,
+      avoidBonus,
+      lifeBonus,
+    };
+  }
+
+  function penalizeInvalidBridgeMove(stringIdx, hazard) {
+    if (state.invalidMoveCooldown > 0) return;
+    state.invalidMoveCooldown = 0.65;
+    addScore(-10, "penalties");
+    if (hazard) {
+      helpers.say(
+        hazard.kind === "barrier" ? `${hazard.label} Blocked (-10 pts)` : `${hazard.label} Blocked (-10 pts)`,
+        `Invalid move onto Bridge ${stringIdx + 1} prevented! Wait for a Safe phase or clear gap.`
+      );
+    }
+  }
+
   function resetGame() {
     state = createInitialState();
     state.mode = "loft";
     btnJournal.textContent = "Codex";
+    saveCurrentScore();
     syncHUD();
   }
 
   function resetLoomBridges(notches, bridgeRatios) {
+    state.levelStartTime = state.elapsedTime;
+    state.levelHits = 0;
+    state.lastBarrierRound = 0;
+    state.barrierHitThisRound = false;
+    state.avoidanceTimer = 0;
+    state.invalidMoveCooldown = 0;
     state.loom.weaving = false;
     state.loom.weaveProgress = 0;
     state.loom.notches = notches.slice();
@@ -782,6 +900,7 @@
     state.loom.activeString = 0;
     state.loom.draggingString = -1;
     state.scoredStrings = [false, false, false, false];
+    saveCurrentScore();
   }
 
   function advanceToLevel2() {
@@ -1100,6 +1219,7 @@
     hudEls.lives.classList.toggle("is-low", state.lives <= 1 && state.lives > 0);
     hudEls.lives.setAttribute("aria-label", `${state.lives} of ${state.maxLives} lives remaining`);
     hudEls.score.textContent = String(state.score);
+    hudEls.score.title = `Saved Score: ${state.score} pts · Best: ${state.highScore} pts`;
 
     if (btnPause) {
       btnPause.textContent = state.paused ? "Resume" : "Pause";
@@ -1261,6 +1381,7 @@
     const basePhase = BARRIER_PHASES[phaseIdx];
     const phase = { ...basePhase, safeNotch: zoneDef.safeNotch };
     return {
+      roundIdx,
       phaseIdx,
       phase,
       zones: zoneDef.zones,
@@ -1511,25 +1632,26 @@
   }
 
   function awardStringScore(idx) {
-    if (state.level < 3) return;
     if (!state.scoredStrings[idx] && evaluateBridgeDivision(idx).isMatch) {
       state.scoredStrings[idx] = true;
-      state.score += 150;
+      const pts = state.level === 1 ? 100 : state.level === 2 ? 125 : 150;
+      addScore(pts, "ratio");
     }
   }
 
   function penalizeOutOfTuneWeave() {
     if (state.level === 1) return;
     state.lives = Math.max(0, state.lives - 1);
-    state.score = Math.max(0, state.score - 50);
+    addScore(-50, "penalties");
     audio.playPluck(138.59, 0.55, 0.2);
     if (state.lives <= 0) {
       state.loom.draggingString = -1;
       state.mode = "gameover";
+      saveCurrentScore();
       helpers.say("Dissonance Shatter", "The warp threads snapped under discordant tension. Press Restart to try again.");
     } else {
       helpers.say(
-        "Dissonant Weave (-1 Life)",
+        "Dissonant Weave (-1 Life, -50 pts)",
         `Red bridges are still out of tune! ${state.lives} ${state.lives === 1 ? "life" : "lives"} remaining. Align all 4 bridges to green.`
       );
     }
@@ -1569,7 +1691,7 @@
       return;
     }
     state.level5CompletedObjs[state.level5Objective] = true;
-    state.score += 250;
+    addScore(250, "objectives");
     if (state.level5Objective < LEVEL5_OBJECTIVES.length - 1) {
       state.level5Objective += 1;
       state.scoredStrings = [false, false, false, false];
@@ -1796,10 +1918,7 @@
         if (blocked) {
           if (state.loom.blockedFlash) state.loom.blockedFlash[i] = 0.35;
           audio.playPluck(155, 0.28, 0.12);
-          helpers.say(
-            blocked.kind === "barrier" ? `${blocked.label} Blocking Path!` : `${blocked.label} Active!`,
-            "Cannot move bridge through an active barrier or tangled warp thread!"
-          );
+          penalizeInvalidBridgeMove(i, blocked);
           return;
         }
         state.loom.draggingString = i;
@@ -1923,6 +2042,7 @@
 
         if (path.blocked && state.loom.blockedFlash) {
           state.loom.blockedFlash[idx] = 0.22;
+          penalizeInvalidBridgeMove(idx, path.hazard);
         }
         if (!getBridgeHazardAt(idx, allowedRatio)) {
           state.loom.bridgeRatios[idx] = allowedRatio;
@@ -2117,12 +2237,14 @@
         const nextNotch = Math.max(0, curNotch - 1);
         const nr = notches[nextNotch].ratio;
         const path = findBridgePathCollision(s, notches[curNotch].ratio, nr);
-        if (nextNotch !== curNotch && !path.blocked && !getBridgeHazardAt(s, nr)) {
+        const keyHazard = path.hazard || getBridgeHazardAt(s, nr);
+        if (nextNotch !== curNotch && !keyHazard) {
           state.loom.notches[s] = nextNotch;
           pluckLoomString(s);
         } else {
           if (state.loom.blockedFlash) state.loom.blockedFlash[s] = 0.32;
           audio.playPluck(155, 0.25, 0.12);
+          if (keyHazard) penalizeInvalidBridgeMove(s, keyHazard);
         }
       } else if (key === "arrowright" || key === "d") {
         const s = state.loom.activeString;
@@ -2130,12 +2252,14 @@
         const nextNotch = Math.min(notches.length - 1, curNotch + 1);
         const nr = notches[nextNotch].ratio;
         const path = findBridgePathCollision(s, notches[curNotch].ratio, nr);
-        if (nextNotch !== curNotch && !path.blocked && !getBridgeHazardAt(s, nr)) {
+        const keyHazard = path.hazard || getBridgeHazardAt(s, nr);
+        if (nextNotch !== curNotch && !keyHazard) {
           state.loom.notches[s] = nextNotch;
           pluckLoomString(s);
         } else {
           if (state.loom.blockedFlash) state.loom.blockedFlash[s] = 0.32;
           audio.playPluck(155, 0.25, 0.12);
+          if (keyHazard) penalizeInvalidBridgeMove(s, keyHazard);
         }
       } else if (key === " " || key === "e") {
         pluckLoomString(state.loom.activeString);
@@ -2250,17 +2374,22 @@
 
       const safeNotch = pickSafeFallbackNotch(i, notchIdx);
       state.barrierHitCooldown = 0.95;
+      state.levelHits += 1;
+      if (hit.kind === "barrier") {
+        state.barrierHitThisRound = true;
+      }
       state.loom.draggingString = -1;
       state.loom.notches[i] = safeNotch;
       state.loom.bridgeRatios[i] = notches[safeNotch].ratio;
       state.loom.vibrations[i] = 1.0;
       if (state.loom.hitFlash) state.loom.hitFlash[i] = 0.75;
       state.lives = Math.max(0, state.lives - 1);
-      state.score = Math.max(0, state.score - 40);
+      addScore(-40, "penalties");
       audio.playPluck(138.59, 0.5, 0.2);
 
       if (state.lives <= 0) {
         state.mode = "gameover";
+        saveCurrentScore();
         helpers.say(
           hit.kind === "barrier" ? "Phase Barrier Shatter" : "Tangled Snare!",
           hit.kind === "barrier"
@@ -2270,7 +2399,7 @@
         return true;
       }
       helpers.say(
-        `${hit.label} Hit (-1 Life)`,
+        `${hit.label} Hit (-1 Life, -40 pts)`,
         `Bridge ${i + 1} knocked clear into a safe pocket (${state.lives} ${state.lives === 1 ? "life" : "lives"} left).`
       );
       return false;
@@ -2285,6 +2414,8 @@
       const dist = Math.hypot(p.x - ob.x, p.y - ob.y);
       if (dist < ob.r + 11) {
         state.playerHitCooldown = 1.1;
+        state.levelHits += 1;
+        state.avoidanceTimer = 0;
         p.target = null;
         p.vx = 0;
         p.vy = 0;
@@ -2294,15 +2425,16 @@
         p.x = pushed.x;
         p.y = pushed.y;
         state.lives = Math.max(0, state.lives - 1);
-        state.score = Math.max(0, state.score - 30);
+        addScore(-30, "penalties");
         audio.playPluck(138.59, 0.45, 0.18);
         if (state.lives <= 0) {
           state.mode = "gameover";
+          saveCurrentScore();
           helpers.say("Tangled Snare!", "Caught by the moving warp threads in the loft!");
           return;
         }
         helpers.say(
-          "Tangled Warp Snare (-1 Life)",
+          "Tangled Warp Snare (-1 Life, -30 pts)",
           `Avoid the moving warp knots on the floor! (${state.lives} ${state.lives === 1 ? "life" : "lives"} remaining)`
         );
         break;
@@ -2314,6 +2446,7 @@
     if (state.paused || state.mode === "gameover") return;
 
     state.time += dt;
+    state.invalidMoveCooldown = Math.max(0, state.invalidMoveCooldown - dt);
     if (state.mode === "victory") {
       state.victoryTime += dt;
     }
@@ -2322,6 +2455,11 @@
       if (state.level >= 3 && !state.flags.tapestryCompleted) {
         state.tangledTime += dt;
         state.playerHitCooldown = Math.max(0, state.playerHitCooldown - dt);
+        state.avoidanceTimer += dt;
+        if (state.avoidanceTimer >= 5.0) {
+          state.avoidanceTimer -= 5.0;
+          addScore(25, "avoidance");
+        }
       }
     }
 
@@ -2382,10 +2520,13 @@
           state.level1CompleteTimer += dt;
           if (state.level1CompleteTimer >= 0.45) {
             state.flags.level1Done = true;
-            state.score += 300;
+            const res = awardLevelCompletionBonus(250, 35, 200, 50);
             state.mode = "level1_complete";
             audio.playPickup();
-            helpers.say("Level 1 Complete!", "You solved the 1:2 First Thread puzzle! Ready for Level 2: Colorful Barriers.");
+            helpers.say(
+              "Level 1 Complete!",
+              `1:2 solved (+${res.totalBonus} pts incl. +${res.speedBonus} speed bonus)! Ready for Level 2.`
+            );
           }
         } else {
           state.level1CompleteTimer = 0;
@@ -2395,6 +2536,14 @@
       // Level 2: Cycling Colorful Barriers & 1:3 / 2:3 Fast Bridge Repositioning
       if (state.level === 2 && !state.flags.level2Done) {
         state.barrierTime += dt;
+        const b = getBarrierState();
+        if (b.roundIdx > state.lastBarrierRound) {
+          state.lastBarrierRound = b.roundIdx;
+          if (!state.barrierHitThisRound) {
+            addScore(60, "avoidance");
+          }
+          state.barrierHitThisRound = false;
+        }
         if (resolveActiveBridgeCollisions(dt)) return;
 
         const safeSolved =
@@ -2407,13 +2556,12 @@
           state.level2CompleteTimer += dt;
           if (state.level2CompleteTimer >= 0.35) {
             state.flags.level2Done = true;
-            const bonus = 450 + state.lives * 50;
-            state.score += bonus;
+            const res = awardLevelCompletionBonus(400, 55, 250, 50);
             state.mode = "level2_complete";
             audio.playHarmonicFinale();
             helpers.say(
               "Level 2 Complete!",
-              `Colorful Barriers mastered (+${bonus} pts)! Level 3: Harmonic Tapestry awaits.`
+              `Colorful Barriers mastered (+${res.totalBonus} pts: +${res.speedBonus} speed, +${res.avoidBonus} dodge)!`
             );
           }
         } else {
@@ -2429,6 +2577,14 @@
       // Levels 4 & 5: Faster Red/Amber/Cyan Barriers + Moving Tangled Knots (+ Shifting Targets in L4)
       if ((state.level === 4 || state.level === 5) && !state.loom.weaving && !state.flags.tapestryCompleted) {
         state.barrierTime += dt;
+        const b = getBarrierState();
+        if (b.roundIdx > state.lastBarrierRound) {
+          state.lastBarrierRound = b.roundIdx;
+          if (!state.barrierHitThisRound) {
+            addScore(60, "avoidance");
+          }
+          state.barrierHitThisRound = false;
+        }
 
         if (state.level === 4) {
           state.shiftTime += dt;
@@ -2460,36 +2616,33 @@
           state.loom.weaving = false;
           if (state.level === 3) {
             state.flags.level3Done = true;
-            const lifeBonus = state.lives * 100;
-            state.score += 450 + lifeBonus;
+            const res = awardLevelCompletionBonus(450, 95, 300, 100);
             state.mode = "level3_complete";
             audio.playHarmonicFinale();
             helpers.say(
               "Level 3 Complete!",
-              `Tangled Warp mastered (+${450 + lifeBonus} pts)! Level 4: The Shifting Loom awaits.`
+              `Tangled Warp mastered (+${res.totalBonus} pts: +${res.speedBonus} speed, +${res.avoidBonus} dodge)!`
             );
           } else if (state.level === 4) {
             state.flags.level4Done = true;
-            const lifeBonus = state.lives * 120;
-            state.score += 550 + lifeBonus;
+            const res = awardLevelCompletionBonus(550, 80, 350, 120);
             state.mode = "level4_complete";
             audio.playHarmonicFinale();
             helpers.say(
               "Level 4 Complete!",
-              `The Shifting Loom mastered (+${550 + lifeBonus} pts)! Enter the Grand Weaving Loft for Level 5.`
+              `The Shifting Loom mastered (+${res.totalBonus} pts: +${res.speedBonus} speed, +${res.avoidBonus} dodge)!`
             );
           } else {
             state.flags.tapestryCompleted = true;
-            const timeBonus = Math.max(0, 350 - Math.floor(state.elapsedTime));
-            const lifeBonus = state.lives * 200;
-            state.score += 750 + lifeBonus + timeBonus;
+            const res = awardLevelCompletionBonus(750, 105, 450, 200);
             state.victoryTime = 0;
             state.mode = "victory";
+            saveCurrentScore();
             audio.playHarmonicFinale();
             setTimeout(() => audio.playLatchOpen(), 420);
             helpers.say(
               "Master of the Monochord!",
-              `All 5 Levels conquered! Final Score: ${state.score} (+${lifeBonus} life & +${timeBonus} speed bonus).`
+              `Final Score: ${state.score} (+${res.speedBonus} speed, +${res.avoidBonus} dodge, +${res.lifeBonus} life)!`
             );
           }
         }
@@ -4892,6 +5045,16 @@
       20
     );
 
+    if (state.highScore > 0 || state.savedRunScore > 0) {
+      ctx.fillStyle = "#f3cf7a";
+      ctx.font = "bold 12px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(
+        `Saved Best Score: ${state.highScore} pts  ·  Last Saved Run: Lvl ${state.savedRunLevel} (${state.savedRunScore} pts)`,
+        cx,
+        387
+      );
+    }
+
     ctx.fillStyle = "#3a291a";
     ctx.fillRect(cx - 190, 326, 380, 44);
     ctx.strokeStyle = PALETTE.brassBright;
@@ -5233,21 +5396,33 @@
     );
 
     // Score & Mastery Telemetry Banner
+    const sb = state.scoreBreakdown || { ratio: 0, objectives: 0, avoidance: 0, speed: 0, penalties: 0 };
     ctx.fillStyle = "#1c130d";
-    ctx.fillRect(cx - 210, 294, 420, 56);
+    ctx.fillRect(cx - 224, 286, 448, 76);
     ctx.strokeStyle = PALETTE.brass;
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(cx - 210, 294, 420, 56);
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(cx - 224, 286, 448, 76);
 
     ctx.fillStyle = "#ffe599";
     ctx.font = "bold 15px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText(`Final Score: ${state.score}   ·   Time: ${formatTimer(state.elapsedTime)}`, cx, 318);
-    ctx.fillStyle = "#94f2b1";
-    ctx.font = "bold 12px 'Segoe UI', system-ui, sans-serif";
     ctx.fillText(
-      `Lives Remaining: ${state.lives}/${state.maxLives}   ·   Grand Objectives: 3/3 Crowned`,
+      `FINAL SCORE: ${state.score}   ·   BEST: ${state.highScore}   ·   TIME: ${formatTimer(state.elapsedTime)}`,
       cx,
-      338
+      310
+    );
+    ctx.fillStyle = "#e6d8bc";
+    ctx.font = "bold 11px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(
+      `Ratio +${sb.ratio}  ·  Objectives +${sb.objectives}  ·  Dodges +${sb.avoidance}  ·  Speed +${sb.speed}  ·  Penalties -${sb.penalties}`,
+      cx,
+      331
+    );
+    ctx.fillStyle = "#94f2b1";
+    ctx.font = "bold 11.5px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(
+      `Lives Remaining: ${state.lives}/${state.maxLives}   ·   Grand Objectives: 3/3   ·   Score Saved`,
+      cx,
+      351
     );
 
     // Play Again & Admire Grand Loft buttons
