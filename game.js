@@ -605,28 +605,84 @@
 
   const SCORE_SAVE_KEY = "g1278_loom_score_v1";
   const LEVEL_TIME_LIMITS = { 1: 90, 2: 120, 3: 180, 4: 150, 5: 180 };
+  const LEVEL_CATALOG = [
+    {
+      id: 1,
+      name: "First Threads",
+      difficulty: "Apprentice",
+      stars: 1,
+      ratios: "1:2",
+      color: "#94f2b1",
+      desc: "Single monochord, 1 bridge & exact octave tuning.",
+    },
+    {
+      id: 2,
+      name: "Colorful Barriers",
+      difficulty: "Initiate",
+      stars: 2,
+      ratios: "1:3 & 2:3",
+      color: "#3cc8d8",
+      desc: "Cyan/Amber/Red barriers & fast repositioning.",
+    },
+    {
+      id: 3,
+      name: "Tangled Warp",
+      difficulty: "Artisan",
+      stars: 3,
+      ratios: "3:4 · 2:3 · 1:2 · 1:3",
+      color: "#b06ee6",
+      desc: "4 strings, loft quest & moving tangled warp knots.",
+    },
+    {
+      id: 4,
+      name: "The Shifting Loom",
+      difficulty: "Virtuoso",
+      stars: 4,
+      ratios: "Set A ↔ Set B",
+      color: "#e8a838",
+      desc: "8-node board, fast barriers & shifting target chords.",
+    },
+    {
+      id: 5,
+      name: "Master of the Monochord",
+      difficulty: "Grandmaster",
+      stars: 5,
+      ratios: "3 Grand Trials",
+      color: "#f3cf7a",
+      desc: "Grand loft combining all obstacles & 3 ratio chords.",
+    },
+  ];
 
   function loadSavedScoreData() {
+    const emptyCompleted = { 1: false, 2: false, 3: false, 4: false, 5: false };
     try {
       const raw = window.localStorage ? window.localStorage.getItem(SCORE_SAVE_KEY) : null;
-      if (!raw) return { score: 0, highScore: 0, level: 1, breakdown: null };
+      if (!raw) return { score: 0, highScore: 0, level: 1, maxUnlockedLevel: 1, completedLevels: emptyCompleted, breakdown: null };
       const parsed = JSON.parse(raw);
+      const completed = { ...emptyCompleted, ...(parsed.completedLevels || {}) };
+      const maxUnlocked = Math.max(1, Math.min(5, Number(parsed.maxUnlockedLevel) || 1));
       return {
         score: Number(parsed.score) || 0,
         highScore: Number(parsed.highScore) || 0,
         level: Number(parsed.level) || 1,
+        maxUnlockedLevel: maxUnlocked,
+        completedLevels: completed,
         breakdown: parsed.breakdown || null,
       };
     } catch (_) {
-      return { score: 0, highScore: 0, level: 1, breakdown: null };
+      return { score: 0, highScore: 0, level: 1, maxUnlockedLevel: 1, completedLevels: emptyCompleted, breakdown: null };
     }
   }
 
   function createInitialState() {
     const saved = loadSavedScoreData();
     return {
-      mode: "title", // 'title' | 'loft' | 'loom' | 'level1_complete' | 'level2_complete' | 'level3_complete' | 'level4_complete' | 'victory' | 'epilogue' | 'gameover'
+      mode: "title", // 'title' | 'level_select' | 'loft' | 'loom' | 'level1_complete' | 'level2_complete' | 'level3_complete' | 'level4_complete' | 'victory' | 'epilogue' | 'gameover'
+      returnMode: "title",
       level: 1, // 1 = First Threads, 2 = Colorful Barriers, 3 = Tangled Warp, 4 = The Shifting Loom, 5 = Master of the Monochord
+      maxUnlockedLevel: saved.maxUnlockedLevel || 1,
+      completedLevels: { ...(saved.completedLevels || { 1: false, 2: false, 3: false, 4: false, 5: false }) },
+      hoverLevelCard: -1,
       time: 0,
       elapsedTime: 0,
       levelStartTime: 0,
@@ -1011,6 +1067,7 @@
   // ------------------------------------------------------------------------
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
+  const btnLevels = document.getElementById("btnLevels");
   const btnJournal = document.getElementById("btnJournal");
   const btnAudio = document.getElementById("btnAudio");
   const btnHudAudio = document.getElementById("btnHudAudio");
@@ -1068,6 +1125,8 @@
           score: state.score,
           highScore: state.highScore,
           level: state.level,
+          maxUnlockedLevel: state.maxUnlockedLevel,
+          completedLevels: state.completedLevels,
           elapsedTime: Math.floor(state.elapsedTime),
           mode: state.mode,
           breakdown: state.scoreBreakdown,
@@ -1179,8 +1238,110 @@
     syncHUD();
   }
 
-  function resetGame() {
+  function markLevelCompleted(levelNum) {
+    if (!state.completedLevels) {
+      state.completedLevels = { 1: false, 2: false, 3: false, 4: false, 5: false };
+    }
+    state.completedLevels[levelNum] = true;
+    state.maxUnlockedLevel = Math.max(state.maxUnlockedLevel || 1, Math.min(5, levelNum + 1));
+    saveCurrentScore();
+  }
+
+  function getLevelSelectLayout() {
+    const panel = { x: 70, y: 42, w: 820, h: 446 };
+    const closeBtn = { x: 776, y: 56, w: 96, h: 28 };
+    const cards = LEVEL_CATALOG.map((info, idx) => {
+      if (idx < 3) {
+        return {
+          ...info,
+          rect: { x: 94 + idx * 264, y: 118, w: 248, h: 152 },
+        };
+      }
+      return {
+        ...info,
+        rect: { x: 100 + (idx - 3) * 392, y: 284, w: 368, h: 148 },
+      };
+    });
+    return { panel, closeBtn, cards };
+  }
+
+  function openLevelSelect() {
+    if (state.mode === "level_select") {
+      closeLevelSelect();
+      return;
+    }
+    state.returnMode = state.mode === "gameover" ? "title" : state.mode;
+    state.paused = false;
+    audio.setPaused(false);
+    state.showCodex = false;
+    state.loom.draggingString = -1;
+    state.hoverLevelCard = -1;
+    state.mode = "level_select";
+    syncHUD();
+  }
+
+  function closeLevelSelect() {
+    if (state.mode !== "level_select") return;
+    state.mode = state.returnMode || "title";
+    state.hoverLevelCard = -1;
+    syncHUD();
+  }
+
+  function launchSelectedLevel(levelId) {
+    if (levelId > (state.maxUnlockedLevel || 1)) {
+      audio.playBlockedBump();
+      helpers.say(
+        `Level ${levelId} Locked`,
+        `Complete Level ${levelId - 1} to unlock ${LEVEL_CATALOG[levelId - 1].name}!`
+      );
+      return;
+    }
+
+    const keepUnlocked = Math.max(state.maxUnlockedLevel || 1, levelId);
+    const keepCompleted = { ...(state.completedLevels || {}) };
     state = createInitialState();
+    state.maxUnlockedLevel = keepUnlocked;
+    state.completedLevels = keepCompleted;
+    state.lives = state.maxLives;
+    state.paused = false;
+    state.hoverLevelCard = -1;
+    btnJournal.textContent = "Codex";
+
+    if (levelId === 1) {
+      state.level = 1;
+      state.mode = "loft";
+      helpers.say(
+        "Level 1: First Threads",
+        "Approach the Great Loom Monochord (click or press E) to solve the 1:2 ratio puzzle."
+      );
+    } else if (levelId === 2) {
+      advanceToLevel2();
+    } else if (levelId === 3) {
+      state.flags.level1Done = true;
+      advanceToLevel3();
+    } else if (levelId === 4) {
+      state.flags.level1Done = true;
+      state.flags.level2Done = true;
+      state.flags.loomStrung = true;
+      advanceToLevel4();
+    } else {
+      state.flags.level1Done = true;
+      state.flags.level2Done = true;
+      state.flags.level3Done = true;
+      state.flags.loomStrung = true;
+      advanceToLevel5();
+    }
+    audio.playPickup();
+    saveCurrentScore();
+    syncHUD();
+  }
+
+  function resetGame() {
+    const keepUnlocked = state.maxUnlockedLevel || 1;
+    const keepCompleted = { ...(state.completedLevels || {}) };
+    state = createInitialState();
+    state.maxUnlockedLevel = keepUnlocked;
+    state.completedLevels = keepCompleted;
     state.mode = "loft";
     btnJournal.textContent = "Codex";
     saveCurrentScore();
@@ -1291,6 +1452,7 @@
   function togglePause() {
     if (
       state.mode === "title" ||
+      state.mode === "level_select" ||
       state.mode === "epilogue" ||
       state.mode === "victory" ||
       state.mode === "gameover" ||
@@ -1365,6 +1527,9 @@
 
     if (state.mode === "gameover") {
       objective = "Tapestry unraveled — Restart";
+    } else if (state.mode === "level_select") {
+      objective = "Select a level to play or replay";
+      targetRatio = `${state.maxUnlockedLevel}/5 Unlocked`;
     } else if (state.mode === "level1_complete") {
       objective = "Level 1 Complete! Continue";
       targetRatio = "1:2 Solved!";
@@ -1562,6 +1727,7 @@
       btnPause.classList.toggle("is-paused", state.paused);
       btnPause.disabled =
         state.mode === "title" ||
+        state.mode === "level_select" ||
         state.mode === "epilogue" ||
         state.mode === "victory" ||
         state.mode === "gameover" ||
@@ -2051,8 +2217,28 @@
     audio.ensureContext();
 
     if (state.mode === "title") {
-      state.mode = "loft";
-      audio.playPluck(220, 1.2, 0.16);
+      if (pointInRect(pos.x, pos.y, { x: 492, y: 326, w: 212, h: 44 })) {
+        openLevelSelect();
+        audio.playPluck(293.33, 0.5, 0.12);
+      } else {
+        state.mode = "loft";
+        audio.playPluck(220, 1.2, 0.16);
+      }
+      return;
+    }
+
+    if (state.mode === "level_select") {
+      const { closeBtn, cards } = getLevelSelectLayout();
+      if (pointInRect(pos.x, pos.y, closeBtn)) {
+        closeLevelSelect();
+        return;
+      }
+      for (const card of cards) {
+        if (pointInRect(pos.x, pos.y, card.rect)) {
+          launchSelectedLevel(card.id);
+          return;
+        }
+      }
       return;
     }
 
@@ -2272,6 +2458,25 @@
   }
 
   function updateCanvasCursor(pos) {
+    if (state.mode === "level_select") {
+      const { closeBtn, cards } = getLevelSelectLayout();
+      if (pointInRect(pos.x, pos.y, closeBtn)) {
+        state.hoverLevelCard = -1;
+        canvas.style.cursor = "pointer";
+        return;
+      }
+      for (const card of cards) {
+        if (pointInRect(pos.x, pos.y, card.rect)) {
+          state.hoverLevelCard = card.id;
+          canvas.style.cursor = card.id <= (state.maxUnlockedLevel || 1) ? "pointer" : "not-allowed";
+          return;
+        }
+      }
+      state.hoverLevelCard = -1;
+      canvas.style.cursor = "default";
+      return;
+    }
+
     if (
       state.mode === "title" ||
       state.mode === "epilogue" ||
@@ -2468,10 +2673,26 @@
     audio.ensureContext();
 
     if (state.mode === "title") {
-      if (key === "enter" || key === " ") {
+      if (key === "l") {
+        openLevelSelect();
+      } else if (key === "enter" || key === " ") {
         state.mode = "loft";
         audio.playPluck(220, 1.2, 0.16);
       }
+      return;
+    }
+
+    if (state.mode === "level_select") {
+      if (key === "escape" || key === "l") {
+        closeLevelSelect();
+      } else if (["1", "2", "3", "4", "5"].includes(key)) {
+        launchSelectedLevel(Number(key));
+      }
+      return;
+    }
+
+    if (key === "l" && !state.loom.weaving) {
+      openLevelSelect();
       return;
     }
 
@@ -2664,6 +2885,15 @@
     }
     stopDragging();
   });
+
+  if (btnLevels) {
+    btnLevels.addEventListener("click", () => {
+      if (!state.loom.weaving) {
+        openLevelSelect();
+      }
+      canvas.focus();
+    });
+  }
 
   btnJournal.addEventListener("click", () => {
     if (state.paused || state.mode === "gameover") return;
@@ -2894,6 +3124,7 @@
           state.level1CompleteTimer += dt;
           if (state.level1CompleteTimer >= 0.45) {
             state.flags.level1Done = true;
+            markLevelCompleted(1);
             const res = awardLevelCompletionBonus(250, 35, 200, 50);
             state.mode = "level1_complete";
             audio.playLevelComplete(1);
@@ -2930,6 +3161,7 @@
           state.level2CompleteTimer += dt;
           if (state.level2CompleteTimer >= 0.35) {
             state.flags.level2Done = true;
+            markLevelCompleted(2);
             const res = awardLevelCompletionBonus(400, 55, 250, 50);
             state.mode = "level2_complete";
             audio.playLevelComplete(2);
@@ -2990,6 +3222,7 @@
           state.loom.weaving = false;
           if (state.level === 3) {
             state.flags.level3Done = true;
+            markLevelCompleted(3);
             const res = awardLevelCompletionBonus(450, 95, 300, 100);
             state.mode = "level3_complete";
             audio.playLevelComplete(3);
@@ -2999,6 +3232,7 @@
             );
           } else if (state.level === 4) {
             state.flags.level4Done = true;
+            markLevelCompleted(4);
             const res = awardLevelCompletionBonus(550, 80, 350, 120);
             state.mode = "level4_complete";
             audio.playLevelComplete(4);
@@ -3008,6 +3242,7 @@
             );
           } else {
             state.flags.tapestryCompleted = true;
+            markLevelCompleted(5);
             const res = awardLevelCompletionBonus(750, 105, 450, 200);
             state.victoryTime = 0;
             state.mode = "victory";
@@ -3169,6 +3404,8 @@
       drawCodexModal();
     } else if (state.mode === "title") {
       drawTitleOverlay();
+    } else if (state.mode === "level_select") {
+      drawLevelSelectOverlay();
     } else if (state.mode === "epilogue") {
       drawEpilogueOverlay();
     }
@@ -5428,15 +5665,143 @@
       );
     }
 
+    ctx.fillStyle = "#244a30";
+    ctx.fillRect(256, 326, 224, 44);
+    ctx.strokeStyle = "#6ee794";
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(256, 326, 224, 44);
+
     ctx.fillStyle = "#3a291a";
-    ctx.fillRect(cx - 190, 326, 380, 44);
+    ctx.fillRect(492, 326, 212, 44);
     ctx.strokeStyle = PALETTE.brassBright;
     ctx.lineWidth = 1.8;
-    ctx.strokeRect(cx - 190, 326, 380, 44);
+    ctx.strokeRect(492, 326, 212, 44);
 
+    ctx.font = "bold 15px Georgia, serif";
+    ctx.fillStyle = "#ecfff1";
+    ctx.fillText("Start Level 1 [Space]", 368, 354);
     ctx.fillStyle = PALETTE.brassBright;
-    ctx.font = "bold 16px Georgia, serif";
-    ctx.fillText("Start Level 1: First Threads [Click / Space]", cx, 354);
+    ctx.fillText(`Select Level (${state.maxUnlockedLevel}/5) [L]`, 598, 354);
+  }
+
+  function drawLevelSelectOverlay() {
+    ctx.fillStyle = "rgba(10, 7, 5, 0.84)";
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    const { panel, closeBtn, cards } = getLevelSelectLayout();
+    ctx.fillStyle = "rgba(27, 19, 14, 0.97)";
+    ctx.fillRect(panel.x, panel.y, panel.w, panel.h);
+    ctx.strokeStyle = PALETTE.brassBright;
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(panel.x, panel.y, panel.w, panel.h);
+
+    // Header & Close button
+    ctx.fillStyle = PALETTE.brassBright;
+    ctx.font = "bold 21px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.fillText("SELECT LEVEL — FIVE-STAGE LOOM MONOCHORD", panel.x + panel.w / 2 - 20, panel.y + 34);
+
+    ctx.fillStyle = "#cdbda0";
+    ctx.font = "12.5px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(
+      `Unlocked: ${state.maxUnlockedLevel}/5 Levels  ·  Complete a level to unlock the next  ·  Click or press [1]–[5] to play or replay`,
+      panel.x + panel.w / 2,
+      panel.y + 56
+    );
+
+    ctx.fillStyle = "#3a281b";
+    ctx.fillRect(closeBtn.x, closeBtn.y, closeBtn.w, closeBtn.h);
+    ctx.strokeStyle = PALETTE.brass;
+    ctx.lineWidth = 1.3;
+    ctx.strokeRect(closeBtn.x, closeBtn.y, closeBtn.w, closeBtn.h);
+    ctx.fillStyle = PALETTE.parchment;
+    ctx.font = "bold 12px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("Close [Esc]", closeBtn.x + closeBtn.w / 2, closeBtn.y + 18);
+
+    // Five Level Cards (Levels 1-5)
+    cards.forEach((card) => {
+      const r = card.rect;
+      const isUnlocked = card.id <= (state.maxUnlockedLevel || 1);
+      const isCompleted = !!(state.completedLevels && state.completedLevels[card.id]);
+      const isCurrent = card.id === state.level && state.returnMode !== "title";
+      const isHovered = state.hoverLevelCard === card.id;
+
+      ctx.save();
+      ctx.fillStyle = !isUnlocked
+        ? "#181310"
+        : isHovered
+          ? "#342419"
+          : isCompleted
+            ? "#1a2b20"
+            : "#251a12";
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+
+      ctx.strokeStyle = !isUnlocked
+        ? "#4a3b30"
+        : isHovered
+          ? "#ffe599"
+          : isCompleted
+            ? "#6ee794"
+            : card.color;
+      ctx.lineWidth = isHovered || isCurrent ? 2.4 : 1.6;
+      ctx.strokeRect(r.x, r.y, r.w, r.h);
+
+      // Top bar: Level index + Lock/Complete status pill
+      ctx.fillStyle = !isUnlocked ? "#7d6f62" : card.color;
+      ctx.font = "bold 11px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(`LEVEL ${card.id}`, r.x + 14, r.y + 22);
+
+      const pillW = isCompleted ? 92 : isUnlocked ? 78 : 82;
+      const pillX = r.x + r.w - pillW - 12;
+      ctx.fillStyle = !isUnlocked ? "#2a201a" : isCompleted ? "#1c4529" : "#3b2917";
+      ctx.fillRect(pillX, r.y + 9, pillW, 19);
+      ctx.strokeStyle = !isUnlocked ? "#5c4a3c" : isCompleted ? "#6ee794" : PALETTE.brass;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(pillX, r.y + 9, pillW, 19);
+      ctx.fillStyle = !isUnlocked ? "#9c8d7c" : isCompleted ? "#b8f9cb" : "#ffe599";
+      ctx.font = "bold 10px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        !isUnlocked ? "🔒 LOCKED" : isCompleted ? "✓ REPLAY" : "▶ PLAY",
+        pillX + pillW / 2,
+        r.y + 22
+      );
+
+      // Level Name
+      ctx.textAlign = "left";
+      ctx.fillStyle = !isUnlocked ? "#8b7c6e" : PALETTE.brassBright;
+      ctx.font = "bold 16px Georgia, serif";
+      ctx.fillText(card.name, r.x + 14, r.y + 46);
+
+      // Difficulty + Stars
+      const starsStr = "★".repeat(card.stars) + "☆".repeat(5 - card.stars);
+      ctx.fillStyle = !isUnlocked ? "#6e6155" : "#f3cf7a";
+      ctx.font = "bold 11.5px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(`Difficulty: ${starsStr}  (${card.difficulty})`, r.x + 14, r.y + 68);
+
+      // Target Ratios
+      ctx.fillStyle = !isUnlocked ? "#65584c" : "#8ef1fc";
+      ctx.font = "bold 11px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(`Ratios: ${card.ratios}`, r.x + 14, r.y + 88);
+
+      // Brief level description
+      ctx.fillStyle = !isUnlocked ? "#66594f" : "#d9cbb1";
+      ctx.font = "11.5px 'Segoe UI', system-ui, sans-serif";
+      drawWrappedText(card.desc, r.x + 14, r.y + 108, r.w - 28, 15);
+
+      // Bottom unlock / replay note on longer cards or locked hint
+      if (!isUnlocked) {
+        ctx.fillStyle = "#b58b6e";
+        ctx.font = "italic 10.5px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillText(`Unlock by completing Level ${card.id - 1}`, r.x + 14, r.y + r.h - 10);
+      } else if (isCompleted) {
+        ctx.fillStyle = "#84d198";
+        ctx.font = "bold 10.5px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillText(`Completed · Click or press [${card.id}] to replay`, r.x + 14, r.y + r.h - 10);
+      }
+      ctx.restore();
+    });
   }
 
   function drawLevel1CompleteOverlay() {
