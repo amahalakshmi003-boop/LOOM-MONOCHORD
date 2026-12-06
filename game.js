@@ -219,6 +219,12 @@
     constructor() {
       this.ctx = null;
       this.enabled = true;
+      this.masterGain = null;
+      this.musicGain = null;
+      this.musicTimer = null;
+      this.musicStep = 0;
+      this.lastSlideAt = 0;
+      this.paused = false;
     }
 
     ensureContext() {
@@ -227,16 +233,99 @@
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (AudioCtx) {
           this.ctx = new AudioCtx();
+          this.masterGain = this.ctx.createGain();
+          this.masterGain.gain.value = 0.92;
+          this.masterGain.connect(this.ctx.destination);
+
+          this.musicGain = this.ctx.createGain();
+          this.musicGain.gain.value = 0.24;
+          this.musicGain.connect(this.masterGain);
         }
       }
       if (this.ctx && this.ctx.state === "suspended") {
         this.ctx.resume().catch(() => {});
       }
+      if (this.ctx && !this.musicTimer && this.enabled) {
+        this.startWorkshopMusic();
+      }
       return this.ctx;
+    }
+
+    getOut() {
+      return this.masterGain || (this.ctx ? this.ctx.destination : null);
+    }
+
+    setPaused(isPaused) {
+      this.paused = !!isPaused;
+      if (!this.ctx || !this.musicGain) return;
+      const now = this.ctx.currentTime;
+      const target = !this.enabled ? 0.0001 : this.paused ? 0.06 : 0.24;
+      this.musicGain.gain.setTargetAtTime(target, now, 0.08);
+    }
+
+    startWorkshopMusic() {
+      if (this.musicTimer || !this.enabled) return;
+      // Gentle A Dorian fantasy workshop motif (lute/harp melody + warm drone)
+      const melody = [
+        220.0, 261.63, 293.33, 329.63,
+        369.99, 329.63, 293.33, 246.94,
+        220.0, 329.63, 392.0, 369.99,
+        329.63, 293.33, 261.63, 246.94,
+      ];
+      const bass = [110.0, 146.83, 130.81, 164.81];
+      this.musicTimer = setInterval(() => {
+        if (!this.enabled || this.paused || !this.ctx || this.ctx.state !== "running") return;
+        const step = this.musicStep++;
+        const note = melody[step % melody.length];
+        this.playMusicNote(note, 0.85, 0.14);
+        if (step % 4 === 0) {
+          this.playMusicNote(bass[Math.floor(step / 4) % bass.length], 2.1, 0.16);
+        }
+      }, 620);
+    }
+
+    stopWorkshopMusic() {
+      if (this.musicTimer) {
+        clearInterval(this.musicTimer);
+        this.musicTimer = null;
+      }
+    }
+
+    playMusicNote(freq, duration = 0.8, volume = 0.14) {
+      if (!this.enabled || !this.ctx || !this.musicGain) return;
+      const now = this.ctx.currentTime;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(1050, now);
+
+      const env = this.ctx.createGain();
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(volume, now + 0.045);
+      env.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+
+      const osc = this.ctx.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now);
+
+      osc.connect(filter);
+      filter.connect(env);
+      env.connect(this.musicGain);
+      osc.start(now);
+      osc.stop(now + duration + 0.04);
     }
 
     toggle() {
       this.enabled = !this.enabled;
+      if (this.ctx && this.masterGain) {
+        const now = this.ctx.currentTime;
+        this.masterGain.gain.setTargetAtTime(this.enabled ? 0.92 : 0.0001, now, 0.03);
+      }
+      if (this.enabled) {
+        this.ensureContext();
+        this.setPaused(this.paused);
+      } else {
+        this.stopWorkshopMusic();
+      }
       return this.enabled;
     }
 
@@ -256,7 +345,7 @@
       master.gain.linearRampToValueAtTime(volume, now + 0.012);
       master.gain.exponentialRampToValueAtTime(0.0008, now + duration);
 
-      // Fundamental triangle + gentle 2nd harmonic sine for monochord warmth
+      // Fundamental triangle + 2nd harmonic sine for monochord warmth
       const osc1 = ctx.createOscillator();
       osc1.type = "triangle";
       osc1.frequency.setValueAtTime(freq, now);
@@ -271,12 +360,165 @@
       osc2.connect(gain2);
       gain2.connect(filter);
       filter.connect(master);
-      master.connect(ctx.destination);
+      master.connect(this.getOut());
 
       osc1.start(now);
       osc2.start(now);
       osc1.stop(now + duration + 0.05);
       osc2.stop(now + duration + 0.05);
+    }
+
+    playStringVibration(freq, isMatch = false) {
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+
+      const now = ctx.currentTime;
+      const dur = isMatch ? 1.75 : 1.35;
+      const env = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(Math.min(5200, freq * 7), now);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(360, freq * 1.5), now + dur * 0.75);
+
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(isMatch ? 0.24 : 0.2, now + 0.01);
+      env.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+      // Resonant fundamental + 2nd + 3rd harmonic partials with subtle vibrato LFO
+      const osc1 = ctx.createOscillator();
+      osc1.type = "triangle";
+      osc1.frequency.setValueAtTime(freq, now);
+
+      const osc2 = ctx.createOscillator();
+      osc2.type = "sine";
+      osc2.frequency.setValueAtTime(freq * 2, now);
+      const g2 = ctx.createGain();
+      g2.gain.setValueAtTime(0.32, now);
+
+      const osc3 = ctx.createOscillator();
+      osc3.type = "sine";
+      osc3.frequency.setValueAtTime(freq * 3, now);
+      const g3 = ctx.createGain();
+      g3.gain.setValueAtTime(isMatch ? 0.14 : 0.08, now);
+
+      const lfo = ctx.createOscillator();
+      lfo.type = "sine";
+      lfo.frequency.setValueAtTime(6.2, now);
+      const lfoDepth = ctx.createGain();
+      lfoDepth.gain.setValueAtTime(Math.max(1.2, freq * 0.007), now);
+      lfo.connect(lfoDepth);
+      lfoDepth.connect(osc1.frequency);
+
+      osc1.connect(filter);
+      osc2.connect(g2);
+      g2.connect(filter);
+      osc3.connect(g3);
+      g3.connect(filter);
+      filter.connect(env);
+      env.connect(this.getOut());
+
+      osc1.start(now);
+      osc2.start(now);
+      osc3.start(now);
+      lfo.start(now);
+      osc1.stop(now + dur + 0.05);
+      osc2.stop(now + dur + 0.05);
+      osc3.stop(now + dur + 0.05);
+      lfo.stop(now + dur + 0.05);
+    }
+
+    playBridgeSlide(ratio = 0.5) {
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      const nowMs = performance.now();
+      if (nowMs - this.lastSlideAt < 75) return;
+      this.lastSlideAt = nowMs;
+
+      const now = ctx.currentTime;
+      const baseFreq = 250 + Math.max(0.2, Math.min(1, ratio)) * 210;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.18, now + 0.045);
+
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(900, now);
+      filter.Q.setValueAtTime(2.2, now);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.08, now + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.getOut());
+      osc.start(now);
+      osc.stop(now + 0.065);
+    }
+
+    playCorrectRatio(stringIdx = 0) {
+      const root = 523.25 + stringIdx * 32;
+      this.playPluck(root, 0.55, 0.14);
+      setTimeout(() => this.playPluck(root * 1.5, 0.75, 0.14), 65);
+      setTimeout(() => this.playPluck(root * 2.0, 0.9, 0.11), 130);
+    }
+
+    playCollision() {
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      // Low wood/brass thud + dissonant snap
+      const oscLow = ctx.createOscillator();
+      const gLow = ctx.createGain();
+      oscLow.type = "sine";
+      oscLow.frequency.setValueAtTime(125, now);
+      oscLow.frequency.exponentialRampToValueAtTime(44, now + 0.24);
+      gLow.gain.setValueAtTime(0.28, now);
+      gLow.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      oscLow.connect(gLow);
+      gLow.connect(this.getOut());
+      oscLow.start(now);
+      oscLow.stop(now + 0.28);
+
+      [138.59, 148.0].forEach((f) => {
+        const osc = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
+        const g = ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(f, now);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.78, now + 0.34);
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(1400, now);
+        filter.frequency.exponentialRampToValueAtTime(220, now + 0.34);
+        g.gain.setValueAtTime(0.11, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+        osc.connect(filter);
+        filter.connect(g);
+        g.connect(this.getOut());
+        osc.start(now);
+        osc.stop(now + 0.38);
+      });
+    }
+
+    playBlockedBump() {
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(88, now + 0.09);
+      g.gain.setValueAtTime(0.11, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      osc.connect(g);
+      g.connect(this.getOut());
+      osc.start(now);
+      osc.stop(now + 0.11);
     }
 
     playStep() {
@@ -291,7 +533,7 @@
       gain.gain.setValueAtTime(0.035, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getOut());
       osc.start(now);
       osc.stop(now + 0.07);
     }
@@ -316,6 +558,16 @@
       const chord = [293.33, 330, 440, 660];
       chord.forEach((f, idx) => {
         setTimeout(() => this.playPluck(f, 2.4, 0.18), idx * 140);
+      });
+    }
+
+    playLevelComplete(level = 1) {
+      const fanfare =
+        level >= 5
+          ? [220.0, 293.33, 369.99, 440.0, 587.33, 659.25, 880.0, 1174.66]
+          : [293.33, 369.99, 440.0, 587.33, 739.99];
+      fanfare.forEach((f, idx) => {
+        setTimeout(() => this.playPluck(f, level >= 5 ? 2.2 : 1.5, 0.17), idx * 95);
       });
     }
   }
@@ -757,6 +1009,7 @@
   const ctx = canvas.getContext("2d");
   const btnJournal = document.getElementById("btnJournal");
   const btnAudio = document.getElementById("btnAudio");
+  const btnHudAudio = document.getElementById("btnHudAudio");
   const btnPause = document.getElementById("btnPause");
   const btnReset = document.getElementById("btnReset");
 
@@ -995,11 +1248,33 @@
       return;
     }
     state.paused = !state.paused;
+    audio.setPaused(state.paused);
     if (state.paused) {
       state.loom.draggingString = -1;
       for (const k of Object.keys(keys)) keys[k] = false;
     }
     syncHUD();
+  }
+
+  function syncAudioButtons(on) {
+    const label = on ? "Sound: On" : "Sound: Off";
+    const hudLabel = on ? "Audio: On" : "Audio: Off";
+    if (btnAudio) {
+      btnAudio.textContent = label;
+      btnAudio.classList.toggle("is-muted", !on);
+      btnAudio.setAttribute("aria-pressed", String(on));
+    }
+    if (btnHudAudio) {
+      btnHudAudio.textContent = hudLabel;
+      btnHudAudio.classList.toggle("is-muted", !on);
+      btnHudAudio.setAttribute("aria-pressed", String(on));
+    }
+  }
+
+  function toggleAudioControl() {
+    const on = audio.toggle();
+    syncAudioButtons(on);
+    return on;
   }
 
   function formatTimer(seconds) {
@@ -1636,6 +1911,7 @@
       state.scoredStrings[idx] = true;
       const pts = state.level === 1 ? 100 : state.level === 2 ? 125 : 150;
       addScore(pts, "ratio");
+      audio.playCorrectRatio(idx);
     }
   }
 
@@ -1643,7 +1919,7 @@
     if (state.level === 1) return;
     state.lives = Math.max(0, state.lives - 1);
     addScore(-50, "penalties");
-    audio.playPluck(138.59, 0.55, 0.2);
+    audio.playCollision();
     if (state.lives <= 0) {
       state.loom.draggingString = -1;
       state.mode = "gameover";
@@ -1660,7 +1936,7 @@
   function pluckLoomString(idx) {
     const evalResult = evaluateBridgeDivision(idx);
     state.loom.vibrations[idx] = 1.0;
-    audio.playPluck(evalResult.exactFreq, 1.5, 0.22);
+    audio.playStringVibration(evalResult.exactFreq, evalResult.isMatch);
     awardStringScore(idx);
   }
 
@@ -1917,13 +2193,14 @@
         const blocked = path.hazard || endHazard;
         if (blocked) {
           if (state.loom.blockedFlash) state.loom.blockedFlash[i] = 0.35;
-          audio.playPluck(155, 0.28, 0.12);
+          audio.playBlockedBump();
           penalizeInvalidBridgeMove(i, blocked);
           return;
         }
         state.loom.draggingString = i;
         state.loom.bridgeRatios[i] = clampedRatio;
         state.loom.notches[i] = bestNotch;
+        audio.playBridgeSlide(clampedRatio);
         pluckLoomString(i);
         return;
       }
@@ -2045,6 +2322,9 @@
           penalizeInvalidBridgeMove(idx, path.hazard);
         }
         if (!getBridgeHazardAt(idx, allowedRatio)) {
+          if (Math.abs(allowedRatio - state.loom.bridgeRatios[idx]) > 0.008) {
+            audio.playBridgeSlide(allowedRatio);
+          }
           state.loom.bridgeRatios[idx] = allowedRatio;
           if (!getBridgeHazardAt(idx, notchRatio) && bestNotch !== state.loom.notches[idx]) {
             state.loom.notches[idx] = bestNotch;
@@ -2132,8 +2412,7 @@
     }
 
     if (key === "m") {
-      const on = audio.toggle();
-      btnAudio.textContent = on ? "Sound: On" : "Sound: Off";
+      toggleAudioControl();
       return;
     }
 
@@ -2240,10 +2519,11 @@
         const keyHazard = path.hazard || getBridgeHazardAt(s, nr);
         if (nextNotch !== curNotch && !keyHazard) {
           state.loom.notches[s] = nextNotch;
+          audio.playBridgeSlide(nr);
           pluckLoomString(s);
         } else {
           if (state.loom.blockedFlash) state.loom.blockedFlash[s] = 0.32;
-          audio.playPluck(155, 0.25, 0.12);
+          audio.playBlockedBump();
           if (keyHazard) penalizeInvalidBridgeMove(s, keyHazard);
         }
       } else if (key === "arrowright" || key === "d") {
@@ -2255,10 +2535,11 @@
         const keyHazard = path.hazard || getBridgeHazardAt(s, nr);
         if (nextNotch !== curNotch && !keyHazard) {
           state.loom.notches[s] = nextNotch;
+          audio.playBridgeSlide(nr);
           pluckLoomString(s);
         } else {
           if (state.loom.blockedFlash) state.loom.blockedFlash[s] = 0.32;
-          audio.playPluck(155, 0.25, 0.12);
+          audio.playBlockedBump();
           if (keyHazard) penalizeInvalidBridgeMove(s, keyHazard);
         }
       } else if (key === " " || key === "e") {
@@ -2317,10 +2598,16 @@
   });
 
   btnAudio.addEventListener("click", () => {
-    const on = audio.toggle();
-    btnAudio.textContent = on ? "Sound: On" : "Sound: Off";
+    toggleAudioControl();
     canvas.focus();
   });
+
+  if (btnHudAudio) {
+    btnHudAudio.addEventListener("click", () => {
+      toggleAudioControl();
+      canvas.focus();
+    });
+  }
 
   btnPause.addEventListener("click", () => {
     togglePause();
@@ -2385,7 +2672,7 @@
       if (state.loom.hitFlash) state.loom.hitFlash[i] = 0.75;
       state.lives = Math.max(0, state.lives - 1);
       addScore(-40, "penalties");
-      audio.playPluck(138.59, 0.5, 0.2);
+      audio.playCollision();
 
       if (state.lives <= 0) {
         state.mode = "gameover";
@@ -2426,7 +2713,7 @@
         p.y = pushed.y;
         state.lives = Math.max(0, state.lives - 1);
         addScore(-30, "penalties");
-        audio.playPluck(138.59, 0.45, 0.18);
+        audio.playCollision();
         if (state.lives <= 0) {
           state.mode = "gameover";
           saveCurrentScore();
@@ -2522,7 +2809,7 @@
             state.flags.level1Done = true;
             const res = awardLevelCompletionBonus(250, 35, 200, 50);
             state.mode = "level1_complete";
-            audio.playPickup();
+            audio.playLevelComplete(1);
             helpers.say(
               "Level 1 Complete!",
               `1:2 solved (+${res.totalBonus} pts incl. +${res.speedBonus} speed bonus)! Ready for Level 2.`
@@ -2558,7 +2845,7 @@
             state.flags.level2Done = true;
             const res = awardLevelCompletionBonus(400, 55, 250, 50);
             state.mode = "level2_complete";
-            audio.playHarmonicFinale();
+            audio.playLevelComplete(2);
             helpers.say(
               "Level 2 Complete!",
               `Colorful Barriers mastered (+${res.totalBonus} pts: +${res.speedBonus} speed, +${res.avoidBonus} dodge)!`
@@ -2618,7 +2905,7 @@
             state.flags.level3Done = true;
             const res = awardLevelCompletionBonus(450, 95, 300, 100);
             state.mode = "level3_complete";
-            audio.playHarmonicFinale();
+            audio.playLevelComplete(3);
             helpers.say(
               "Level 3 Complete!",
               `Tangled Warp mastered (+${res.totalBonus} pts: +${res.speedBonus} speed, +${res.avoidBonus} dodge)!`
@@ -2627,7 +2914,7 @@
             state.flags.level4Done = true;
             const res = awardLevelCompletionBonus(550, 80, 350, 120);
             state.mode = "level4_complete";
-            audio.playHarmonicFinale();
+            audio.playLevelComplete(4);
             helpers.say(
               "Level 4 Complete!",
               `The Shifting Loom mastered (+${res.totalBonus} pts: +${res.speedBonus} speed, +${res.avoidBonus} dodge)!`
@@ -2638,8 +2925,7 @@
             state.victoryTime = 0;
             state.mode = "victory";
             saveCurrentScore();
-            audio.playHarmonicFinale();
-            setTimeout(() => audio.playLatchOpen(), 420);
+            audio.playLevelComplete(5);
             helpers.say(
               "Master of the Monochord!",
               `Final Score: ${state.score} (+${res.speedBonus} speed, +${res.avoidBonus} dodge, +${res.lifeBonus} life)!`
@@ -5584,6 +5870,7 @@
   // ------------------------------------------------------------------------
   // 11. Main Game Loop
   // ------------------------------------------------------------------------
+  syncAudioButtons(audio.enabled);
   syncHUD();
   let lastTime = performance.now();
 

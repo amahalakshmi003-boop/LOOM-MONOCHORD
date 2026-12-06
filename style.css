@@ -200,6 +200,13 @@ body {
   background: linear-gradient(180deg, #274a32 0%, #193121 100%);
 }
 
+.hud-controls button.is-muted,
+.hud-actions button.is-muted {
+  border-color: #7c3834;
+  color: #e3a7a2;
+  background: linear-gradient(180deg, #331917 0%, #20100f 100%);
+}
+
 .hud-controls button:hover,
 .hud-actions button:hover {
   border-color: var(--brass-gold);
