@@ -603,6 +603,124 @@
     },
   };
 
+  // Distinct visual palettes & lighting across all 5 levels
+  const LEVEL_THEMES = {
+    1: {
+      wallTop: "#1f140b",
+      wallMid: "#362415",
+      wallBot: "#472f1c",
+      bayFill: "#402d1e",
+      wainscot: "#2c1d12",
+      floorTop: "#523723",
+      floorBot: "#2e1d11",
+      rugOuter: "#365439",
+      rugInner: "#223b56",
+      rugAccent: "#d4a853",
+      skyTop: "#36659e",
+      skyMid: "#7ea9c9",
+      skyBot: "#f3cf86",
+      beamColor: "rgba(255, 224, 146, 0.20)",
+      dustRgb: "255, 240, 198",
+      balconyTop: "#274373",
+      balconyMid: "#4d678c",
+      balconyBot: "#b0886b",
+      hasMoon: false,
+      starAlpha: 0.15,
+    },
+    2: {
+      wallTop: "#16101b",
+      wallMid: "#291e32",
+      wallBot: "#37273b",
+      bayFill: "#31243a",
+      wainscot: "#211626",
+      floorTop: "#422d31",
+      floorBot: "#24161a",
+      rugOuter: "#5c2532",
+      rugInner: "#1d3d4a",
+      rugAccent: "#3cc8d8",
+      skyTop: "#1b2e5e",
+      skyMid: "#6c517a",
+      skyBot: "#e68a5c",
+      beamColor: "rgba(236, 174, 128, 0.17)",
+      dustRgb: "182, 238, 255",
+      balconyTop: "#17254a",
+      balconyMid: "#3f386b",
+      balconyBot: "#855a66",
+      hasMoon: false,
+      starAlpha: 0.45,
+    },
+    3: {
+      wallTop: "#0f0d1a",
+      wallMid: "#1d182d",
+      wallBot: "#29213a",
+      bayFill: "#241d34",
+      wainscot: "#181224",
+      floorTop: "#37283b",
+      floorBot: "#1c1320",
+      rugOuter: "#3d2038",
+      rugInner: "#1b2546",
+      rugAccent: "#b06ee6",
+      skyTop: "#090f24",
+      skyMid: "#1a284d",
+      skyBot: "#3d3f6b",
+      beamColor: "rgba(170, 188, 255, 0.14)",
+      dustRgb: "218, 206, 255",
+      balconyTop: "#0b1126",
+      balconyMid: "#182447",
+      balconyBot: "#393857",
+      hasMoon: true,
+      starAlpha: 0.9,
+    },
+    4: {
+      wallTop: "#1f0e0c",
+      wallMid: "#381b15",
+      wallBot: "#4b251b",
+      bayFill: "#422119",
+      wainscot: "#2b130f",
+      floorTop: "#4e281d",
+      floorBot: "#29140e",
+      rugOuter: "#69281c",
+      rugInner: "#3b2818",
+      rugAccent: "#e8a838",
+      skyTop: "#331526",
+      skyMid: "#8a2e2e",
+      skyBot: "#f09a42",
+      beamColor: "rgba(245, 160, 95, 0.18)",
+      dustRgb: "255, 208, 150",
+      balconyTop: "#241122",
+      balconyMid: "#5c2529",
+      balconyBot: "#a85a3a",
+      hasMoon: true,
+      starAlpha: 0.6,
+    },
+    5: {
+      wallTop: "#0c1224",
+      wallMid: "#192440",
+      wallBot: "#242e4c",
+      bayFill: "#1e2947",
+      wainscot: "#121a30",
+      floorTop: "#30334a",
+      floorBot: "#181a2b",
+      rugOuter: "#1f345e",
+      rugInner: "#5c222d",
+      rugAccent: "#ffe599",
+      skyTop: "#0d2342",
+      skyMid: "#2a6e82",
+      skyBot: "#f3cf7a",
+      beamColor: "rgba(243, 215, 138, 0.21)",
+      dustRgb: "255, 244, 188",
+      balconyTop: "#0a1933",
+      balconyMid: "#1d455e",
+      balconyBot: "#7c6d5c",
+      hasMoon: true,
+      starAlpha: 1.0,
+    },
+  };
+
+  function getLevelTheme(lvl = state.level) {
+    return LEVEL_THEMES[lvl] || LEVEL_THEMES[1];
+  }
+
   const SCORE_SAVE_KEY = "g1278_loom_score_v1";
   const LEVEL_TIME_LIMITS = { 1: 90, 2: 120, 3: 180, 4: 150, 5: 180 };
   const LEVEL_CATALOG = [
@@ -683,6 +801,9 @@
       maxUnlockedLevel: saved.maxUnlockedLevel || 1,
       completedLevels: { ...(saved.completedLevels || { 1: false, 2: false, 3: false, 4: false, 5: false }) },
       hoverLevelCard: -1,
+      transitionAlpha: 0,
+      floatingTexts: [],
+      stepPuffs: [],
       time: 0,
       elapsedTime: 0,
       levelStartTime: 0,
@@ -1067,6 +1188,24 @@
   // ------------------------------------------------------------------------
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
+  let currentDpr = 1;
+  const loftBackdropCache = Object.create(null);
+
+  function syncCanvasResolution() {
+    const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+    const targetW = Math.round(CANVAS_W * dpr);
+    const targetH = Math.round(CANVAS_H * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+    currentDpr = dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  window.addEventListener("resize", syncCanvasResolution);
+  syncCanvasResolution();
+
   const btnLevels = document.getElementById("btnLevels");
   const btnJournal = document.getElementById("btnJournal");
   const btnAudio = document.getElementById("btnAudio");
@@ -1113,6 +1252,34 @@
     },
   };
 
+  function triggerTransition(alpha = 0.42) {
+    state.transitionAlpha = Math.max(state.transitionAlpha || 0, alpha);
+  }
+
+  function spawnFloatingText(x, y, text, color = "#ffe599") {
+    if (!state.floatingTexts) state.floatingTexts = [];
+    if (state.floatingTexts.length >= 14) {
+      state.floatingTexts.shift();
+    }
+    state.floatingTexts.push({ x, y, text, color, life: 1.1, maxLife: 1.1 });
+  }
+
+  function spawnStepPuff(x, y) {
+    if (!state.stepPuffs) state.stepPuffs = [];
+    if (state.stepPuffs.length >= 16) {
+      state.stepPuffs.shift();
+    }
+    state.stepPuffs.push({
+      x: x + (Math.random() - 0.5) * 8,
+      y: y + 1,
+      r: 2.5 + Math.random() * 2,
+      vx: (Math.random() - 0.5) * 14,
+      vy: -8 - Math.random() * 8,
+      life: 0.42,
+      maxLife: 0.42,
+    });
+  }
+
   function saveCurrentScore() {
     try {
       if (!window.localStorage) return;
@@ -1145,11 +1312,32 @@
       if (state.scoreBreakdown && Object.prototype.hasOwnProperty.call(state.scoreBreakdown, category)) {
         state.scoreBreakdown[category] += delta;
       }
+      if (state.mode === "loom") {
+        const { stringLeft, stringLen, stringYs } = getLoomGeometry();
+        const sIdx = Math.min(stringYs.length - 1, Math.max(0, state.loom.activeString));
+        const r = state.loom.bridgeRatios ? state.loom.bridgeRatios[sIdx] : 0.5;
+        spawnFloatingText(
+          stringLeft + r * stringLen,
+          stringYs[sIdx] - 34,
+          `+${delta} ${category.toUpperCase()}`,
+          category === "ratio" ? "#94f2b1" : "#ffe599"
+        );
+      } else {
+        spawnFloatingText(state.player.x, state.player.y - 68, `+${delta}`, "#ffe599");
+      }
     } else {
       const actualLoss = Math.min(state.score, Math.abs(delta));
       state.score = Math.max(0, state.score + delta);
       if (state.scoreBreakdown) {
         state.scoreBreakdown.penalties += actualLoss;
+      }
+      if (state.mode === "loom") {
+        const { stringLeft, stringLen, stringYs } = getLoomGeometry();
+        const sIdx = Math.min(stringYs.length - 1, Math.max(0, state.loom.activeString));
+        const r = state.loom.bridgeRatios ? state.loom.bridgeRatios[sIdx] : 0.5;
+        spawnFloatingText(stringLeft + r * stringLen, stringYs[sIdx] - 34, `${delta}`, "#ff8c85");
+      } else {
+        spawnFloatingText(state.player.x, state.player.y - 68, `${delta}`, "#ff8c85");
       }
     }
     state.highScore = Math.max(state.highScore || 0, state.score);
@@ -1277,6 +1465,7 @@
     state.loom.draggingString = -1;
     state.hoverLevelCard = -1;
     state.mode = "level_select";
+    triggerTransition(0.28);
     syncHUD();
   }
 
@@ -1284,6 +1473,7 @@
     if (state.mode !== "level_select") return;
     state.mode = state.returnMode || "title";
     state.hoverLevelCard = -1;
+    triggerTransition(0.24);
     syncHUD();
   }
 
@@ -1332,6 +1522,7 @@
       advanceToLevel5();
     }
     audio.playPickup();
+    triggerTransition(0.45);
     saveCurrentScore();
     syncHUD();
   }
@@ -1344,6 +1535,7 @@
     state.completedLevels = keepCompleted;
     state.mode = "loft";
     btnJournal.textContent = "Codex";
+    triggerTransition(0.4);
     saveCurrentScore();
     syncHUD();
   }
@@ -3039,7 +3231,27 @@
     if (state.paused || state.mode === "gameover") return;
 
     state.time += dt;
+    state.transitionAlpha = Math.max(0, (state.transitionAlpha || 0) - dt * 2.1);
     state.invalidMoveCooldown = Math.max(0, state.invalidMoveCooldown - dt);
+
+    if (state.floatingTexts && state.floatingTexts.length) {
+      for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+        const ft = state.floatingTexts[i];
+        ft.y -= 26 * dt;
+        ft.life -= dt;
+        if (ft.life <= 0) state.floatingTexts.splice(i, 1);
+      }
+    }
+    if (state.stepPuffs && state.stepPuffs.length) {
+      for (let i = state.stepPuffs.length - 1; i >= 0; i--) {
+        const sp = state.stepPuffs[i];
+        sp.x += sp.vx * dt;
+        sp.y += sp.vy * dt;
+        sp.r += 4 * dt;
+        sp.life -= dt;
+        if (sp.life <= 0) state.stepPuffs.splice(i, 1);
+      }
+    }
     if (state.mode === "victory") {
       state.victoryTime += dt;
     }
@@ -3350,6 +3562,7 @@
       p.stepTimer += dt;
       if (p.stepTimer >= 0.34) {
         p.stepTimer = 0;
+        spawnStepPuff(p.x, p.y);
         audio.playStep();
       }
     } else {
@@ -3377,6 +3590,7 @@
   // 8. Canvas Rendering
   // ------------------------------------------------------------------------
   function render() {
+    syncCanvasResolution();
     ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
 
     drawLoftEnvironment();
@@ -3410,79 +3624,357 @@
       drawEpilogueOverlay();
     }
 
+    drawFloatingTexts();
+
+    if (state.transitionAlpha > 0.005) {
+      ctx.save();
+      ctx.fillStyle = `rgba(12, 8, 6, ${state.transitionAlpha})`;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.restore();
+    }
+
     syncHUD();
   }
 
-  function drawLoftEnvironment() {
-    // 1. Back wall plaster & warm timber gradient
-    const wallGrad = ctx.createLinearGradient(0, 0, 0, 340);
-    wallGrad.addColorStop(0, "#170f0a");
-    wallGrad.addColorStop(0.5, "#2b1d14");
-    wallGrad.addColorStop(1, "#38261a");
-    ctx.fillStyle = wallGrad;
-    ctx.fillRect(0, 0, CANVAS_W, 336);
+  function drawFloatingTexts() {
+    if (!state.floatingTexts || !state.floatingTexts.length) return;
+    ctx.save();
+    ctx.font = "bold 12px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    for (const ft of state.floatingTexts) {
+      ctx.globalAlpha = Math.max(0, Math.min(1, ft.life / ft.maxLife));
+      ctx.fillStyle = "rgba(15, 10, 7, 0.85)";
+      ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, ft.x, ft.y);
+    }
+    ctx.restore();
+  }
 
-    // Plaster bays framed by timber posts
+  function getOrBuildLoftCache(levelNum) {
+    const key = `${levelNum}_${currentDpr}`;
+    if (loftBackdropCache[key]) return loftBackdropCache[key];
+
+    const off = document.createElement("canvas");
+    off.width = Math.round(CANVAS_W * currentDpr);
+    off.height = Math.round(468 * currentDpr);
+    const g = off.getContext("2d");
+    g.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
+    const theme = getLevelTheme(levelNum);
+
+    // 1. Back wall plaster & level-specific ambient palette
+    const wallGrad = g.createLinearGradient(0, 0, 0, 340);
+    wallGrad.addColorStop(0, theme.wallTop);
+    wallGrad.addColorStop(0.5, theme.wallMid);
+    wallGrad.addColorStop(1, theme.wallBot);
+    g.fillStyle = wallGrad;
+    g.fillRect(0, 0, CANVAS_W, 336);
+
     for (let x = 36; x < CANVAS_W - 36; x += 148) {
-      ctx.fillStyle = "#3a291d";
-      ctx.fillRect(x, 76, 126, 250);
-      ctx.strokeStyle = "#22150d";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x, 76, 126, 250);
+      g.fillStyle = theme.bayFill;
+      g.fillRect(x, 76, 126, 250);
+      g.strokeStyle = "#22150d";
+      g.lineWidth = 2;
+      g.strokeRect(x, 76, 126, 250);
     }
 
-    // Timber wainscoting along lower back wall (grounds furniture cleanly)
-    ctx.fillStyle = "#271a11";
-    ctx.fillRect(0, 254, CANVAS_W, 74);
-    ctx.fillStyle = "#4d3423";
-    ctx.fillRect(0, 250, CANVAS_W, 6);
-    ctx.strokeStyle = "#1a100a";
-    ctx.lineWidth = 1.5;
+    // Timber wainscoting
+    g.fillStyle = theme.wainscot;
+    g.fillRect(0, 254, CANVAS_W, 74);
+    g.fillStyle = "#4d3423";
+    g.fillRect(0, 250, CANVAS_W, 6);
+    g.strokeStyle = "#1a100a";
+    g.lineWidth = 1.5;
     for (let px = 18; px < CANVAS_W; px += 48) {
-      ctx.strokeRect(px, 262, 36, 56);
+      g.strokeRect(px, 262, 36, 56);
     }
 
-    // 2. Wall Textile Tapestry (left bay) & Starry Archways
-    drawWallTapestry(48, 86, 108, 124);
-    drawClerestoryWindow(192, 54, 116, 162);
-    drawBalconyArch(774, 88, 114, 138);
+    // Clerestory Window backdrop sky + stonework (stars animate dynamically on top)
+    {
+      const x = 192, y = 54, w = 116, h = 162;
+      g.save();
+      g.beginPath();
+      g.moveTo(x, y + h);
+      g.lineTo(x, y + w / 2);
+      g.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0);
+      g.lineTo(x + w, y + h);
+      g.closePath();
+      const skyGrad = g.createLinearGradient(x, y, x, y + h);
+      skyGrad.addColorStop(0, theme.skyTop);
+      skyGrad.addColorStop(0.55, theme.skyMid);
+      skyGrad.addColorStop(1, theme.skyBot);
+      g.fillStyle = skyGrad;
+      g.fill();
+      g.strokeStyle = "#241810";
+      g.lineWidth = 3;
+      g.stroke();
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(x + w / 2, y);
+      g.lineTo(x + w / 2, y + h);
+      g.moveTo(x, y + h * 0.45);
+      g.lineTo(x + w, y + h * 0.45);
+      g.moveTo(x, y + h * 0.72);
+      g.lineTo(x + w, y + h * 0.72);
+      g.stroke();
+      g.fillStyle = "#5a4636";
+      g.fillRect(x - 8, y + h - 4, w + 16, 12);
+      g.restore();
+    }
 
-    // 3. Perspective Plank Loft Floor (kept clear and readable)
-    const floorGrad = ctx.createLinearGradient(0, 326, 0, 470);
-    floorGrad.addColorStop(0, "#4a3220");
-    floorGrad.addColorStop(1, "#291a10");
-    ctx.fillStyle = floorGrad;
-    ctx.fillRect(0, 326, CANVAS_W, 144);
+    // Balcony Arch static masonry & hills (stars animate live on top)
+    {
+      const x = 774, y = 88, w = 114, h = 138;
+      g.save();
+      g.beginPath();
+      g.moveTo(x, y + h);
+      g.lineTo(x, y + w * 0.48);
+      g.arc(x + w / 2, y + w * 0.48, w / 2, Math.PI, 0);
+      g.lineTo(x + w, y + h);
+      g.closePath();
+      const nightGrad = g.createLinearGradient(x, y, x, y + h);
+      nightGrad.addColorStop(0, theme.balconyTop);
+      nightGrad.addColorStop(0.7, theme.balconyMid);
+      nightGrad.addColorStop(1, theme.balconyBot);
+      g.fillStyle = nightGrad;
+      g.fill();
+      g.save();
+      g.clip();
+      if (theme.hasMoon) {
+        g.fillStyle = "#f5e3ad";
+        g.beginPath();
+        g.arc(x + w * 0.66, y + 40, 11, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = theme.balconyTop;
+        g.beginPath();
+        g.arc(x + w * 0.66 + 4, y + 37, 9.5, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.fillStyle = "#1c1a29";
+      g.beginPath();
+      g.moveTo(x, y + h);
+      g.lineTo(x, y + h - 28);
+      g.lineTo(x + w * 0.35, y + h - 42);
+      g.lineTo(x + w * 0.7, y + h - 24);
+      g.lineTo(x + w, y + h - 36);
+      g.lineTo(x + w, y + h);
+      g.closePath();
+      g.fill();
+      g.restore();
+      g.strokeStyle = "#3a2517";
+      g.lineWidth = 4;
+      g.stroke();
+      g.fillStyle = "#4d3320";
+      g.fillRect(x - 6, y + h - 18, w + 12, 20);
+      g.strokeStyle = "#23150c";
+      g.lineWidth = 1.5;
+      g.strokeRect(x - 6, y + h - 18, w + 12, 20);
+      g.restore();
+    }
 
-    // Subtle alternating plank warmth
-    ctx.fillStyle = "rgba(255, 220, 175, 0.03)";
+    // 2. Perspective Plank Loft Floor
+    const floorGrad = g.createLinearGradient(0, 326, 0, 468);
+    floorGrad.addColorStop(0, theme.floorTop);
+    floorGrad.addColorStop(1, theme.floorBot);
+    g.fillStyle = floorGrad;
+    g.fillRect(0, 326, CANVAS_W, 142);
+    g.fillStyle = "rgba(255, 220, 175, 0.03)";
     for (let row = 0; row < 5; row += 2) {
-      ctx.fillRect(0, 326 + row * 28, CANVAS_W, 28);
+      g.fillRect(0, 326 + row * 28, CANVAS_W, 28);
     }
-
-    // Floorboards perspective seams
-    ctx.strokeStyle = "rgba(18, 10, 6, 0.48)";
-    ctx.lineWidth = 1.5;
+    g.strokeStyle = "rgba(18, 10, 6, 0.48)";
+    g.lineWidth = 1.5;
     for (let i = 0; i <= 12; i++) {
-      const topX = 40 + i * 74;
-      const botX = -60 + i * 92;
-      ctx.beginPath();
-      ctx.moveTo(topX, 326);
-      ctx.lineTo(botX, 468);
-      ctx.stroke();
+      g.beginPath();
+      g.moveTo(40 + i * 74, 326);
+      g.lineTo(-60 + i * 92, 468);
+      g.stroke();
     }
     for (let y = 354; y < 465; y += 28) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(CANVAS_W, y);
-      ctx.stroke();
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(CANVAS_W, y);
+      g.stroke();
     }
 
-    // Ornate woven textile runner rug in the center of the floor
-    drawFloorRug(312, 370, 336, 76);
+    // 3. Level-themed Floor Rug
+    {
+      const x = 312, y = 370, w = 336, h = 76;
+      g.save();
+      g.strokeStyle = "#d9c8a2";
+      g.lineWidth = 1.5;
+      for (let fy = y + 6; fy < y + h - 4; fy += 6) {
+        g.beginPath();
+        g.moveTo(x - 9, fy);
+        g.lineTo(x, fy);
+        g.moveTo(x + w, fy);
+        g.lineTo(x + w + 9, fy);
+        g.stroke();
+      }
+      g.fillStyle = theme.rugOuter;
+      g.fillRect(x, y, w, h);
+      g.strokeStyle = theme.rugAccent;
+      g.lineWidth = 2;
+      g.strokeRect(x + 5, y + 5, w - 10, h - 10);
+      g.fillStyle = theme.rugInner;
+      g.fillRect(x + 16, y + 13, w - 32, h - 26);
+      g.fillStyle = theme.rugAccent;
+      for (let cx = x + 48; cx < x + w - 28; cx += 48) {
+        g.beginPath();
+        g.moveTo(cx, y + h / 2 - 12);
+        g.lineTo(cx + 13, y + h / 2);
+        g.lineTo(cx, y + h / 2 + 12);
+        g.lineTo(cx - 13, y + h / 2);
+        g.closePath();
+        g.fill();
+        g.fillStyle = theme.rugOuter;
+        g.beginPath();
+        g.arc(cx, y + h / 2, 3.5, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = theme.rugAccent;
+      }
+      g.restore();
+    }
 
-    if (state.level === 5) {
+    // 4. Secondary Loom & Loft Catwalk Beams
+    {
+      const x = 666, y = 152, w = 82, h = 158;
+      g.fillStyle = "#462e1d";
+      g.fillRect(x, y, 10, h);
+      g.fillRect(x + w - 10, y, 10, h);
+      g.fillRect(x - 4, y + 4, w + 8, 12);
+      g.fillRect(x - 4, y + h - 14, w + 8, 12);
+      g.fillStyle = "#6c482d";
+      g.fillRect(x + 8, y + 66, w - 16, 7);
+      for (let i = 0; i < 6; i++) {
+        const wx = x + 16 + i * 10;
+        g.strokeStyle = i % 2 === 0 ? "rgba(216, 188, 134, 0.35)" : "rgba(170, 140, 100, 0.3)";
+        g.lineWidth = 1.2;
+        g.beginPath();
+        g.moveTo(wx, y + 16);
+        g.lineTo(wx, y + h - 14);
+        g.stroke();
+      }
+      const tx = x + 12, ty = y + h - 64, tw = w - 24, th = h - 92;
+      g.fillStyle = theme.rugOuter;
+      g.fillRect(tx, ty, tw, th);
+      g.strokeStyle = theme.rugAccent;
+      g.lineWidth = 2;
+      for (let row = 0; row < 3; row++) {
+        const ry = ty + 14 + row * 20;
+        g.beginPath();
+        g.moveTo(tx + 4, ry);
+        g.lineTo(tx + tw * 0.25, ry - 7);
+        g.lineTo(tx + tw * 0.5, ry);
+        g.lineTo(tx + tw * 0.75, ry - 7);
+        g.lineTo(tx + tw - 4, ry);
+        g.stroke();
+      }
+    }
+
+    // Upper rafters & catwalk bridge shell
+    g.fillStyle = "#170f0a";
+    g.fillRect(0, 0, CANVAS_W, 40);
+    g.strokeStyle = "#261910";
+    g.lineWidth = 14;
+    for (let bx = 85; bx <= 880; bx += 195) {
+      g.beginPath();
+      g.moveTo(bx, 0);
+      g.lineTo(bx - 36, 60);
+      g.stroke();
+    }
+    const by = 56;
+    g.fillStyle = "#3d2819";
+    g.fillRect(0, by, CANVAS_W, 14);
+    g.fillStyle = "#26180f";
+    g.fillRect(0, by + 12, CANVAS_W, 4);
+    g.fillStyle = "#4e3422";
+    g.fillRect(0, by - 18, CANVAS_W, 5);
+    g.fillStyle = "#3a2517";
+    for (let px = 18; px < CANVAS_W; px += 34) {
+      g.fillRect(px, by - 13, 5, 13);
+    }
+    g.strokeStyle = "#332115";
+    g.lineWidth = 8;
+    for (const cx of [185, 455, 745]) {
+      g.beginPath();
+      g.arc(cx, by + 34, 24, Math.PI, Math.PI * 1.5);
+      g.stroke();
+      g.beginPath();
+      g.arc(cx + 10, by + 34, 24, Math.PI * 1.5, Math.PI * 2);
+      g.stroke();
+    }
+
+    loftBackdropCache[key] = off;
+    return off;
+  }
+
+  function drawLoftEnvironment() {
+    // Blit pre-rendered static architecture & level palette in a single draw call
+    ctx.drawImage(getOrBuildLoftCache(state.level), 0, 0, CANVAS_W, 468);
+
+    const theme = getLevelTheme();
+
+    // Animated Clerestory & Balcony twinkling stars
+    ctx.save();
+    for (let i = 0; i < 8; i++) {
+      const st = state.particles.stars[i];
+      const tw = (0.35 + Math.sin(state.time * 2.5 + st.phase) * 0.35) * theme.starAlpha;
+      if (tw > 0.04) {
+        ctx.fillStyle = `rgba(255, 245, 210, ${tw})`;
+        ctx.beginPath();
+        ctx.arc(204 + st.rx * 92, 68 + st.ry * 72, st.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    for (let i = 8; i < state.particles.stars.length; i++) {
+      const st = state.particles.stars[i];
+      const tw = (0.35 + Math.sin(state.time * 2.2 + st.phase) * 0.4) * theme.starAlpha;
+      if (tw > 0.04) {
+        ctx.fillStyle = `rgba(245, 238, 210, ${tw})`;
+        ctx.beginPath();
+        ctx.arc(784 + st.rx * 94, 100 + st.ry * 90, st.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // Level-specific animated floor accents
+    if (state.level === 4) {
+      const brassPulse = 0.28 + Math.sin(state.time * 3.4) * 0.14;
+      ctx.save();
+      ctx.strokeStyle = `rgba(232, 168, 56, ${brassPulse})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.lineDashOffset = -state.time * 28;
+      ctx.beginPath();
+      ctx.moveTo(250, 370);
+      ctx.quadraticCurveTo(410, 412, 566, 366);
+      ctx.stroke();
+      ctx.restore();
+    } else if (state.level === 5) {
       drawGrandWeavingLoftDecor();
+    }
+
+    // Swaying Wall Tapestry + Hanging Skeins + Lanterns & Candles
+    drawWallTapestry(48, 86, 108, 124);
+    drawHangingLantern(172, 70, 0.3);
+    drawHangingLantern(748, 70, 1.9);
+    drawHangingSkeins();
+    drawCandleSconce(166, 178);
+    drawCandleSconce(754, 168);
+
+    // Subtle footstep dust puffs under Elara
+    if (state.stepPuffs && state.stepPuffs.length) {
+      ctx.save();
+      for (const sp of state.stepPuffs) {
+        const a = Math.max(0, (sp.life / sp.maxLife) * 0.32);
+        ctx.fillStyle = `rgba(232, 212, 172, ${a})`;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
     // Subtle floor destination ring when walking to a clicked point
@@ -3497,17 +3989,6 @@
       ctx.stroke();
       ctx.restore();
     }
-
-    // 4. Secondary Wooden Background Loom (adds layered workshop craft)
-    drawSecondaryLoom(666, 152, 82, 158);
-
-    // 5. Elevated Wooden Loft Bridge, Rafters & Hanging Colorful Threads
-    drawWoodenLoftBridge();
-    drawHangingSkeins();
-
-    // Warm Candle Sconces
-    drawCandleSconce(166, 178);
-    drawCandleSconce(754, 168);
   }
 
   function drawGrandWeavingLoftDecor() {
@@ -3606,167 +4087,6 @@
     ctx.restore();
   }
 
-  function drawClerestoryWindow(x, y, w, h) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(x, y + h);
-    ctx.lineTo(x, y + w / 2);
-    ctx.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0);
-    ctx.lineTo(x + w, y + h);
-    ctx.closePath();
-
-    const skyGrad = ctx.createLinearGradient(x, y, x, y + h);
-    skyGrad.addColorStop(0, "#213152");
-    skyGrad.addColorStop(0.55, "#6b5a63");
-    skyGrad.addColorStop(1, "#e5b064");
-    ctx.fillStyle = skyGrad;
-    ctx.fill();
-
-    ctx.save();
-    ctx.clip();
-    // Twinkling stars in upper window sky
-    for (let i = 0; i < 8; i++) {
-      const st = state.particles.stars[i];
-      const tw = 0.35 + Math.sin(state.time * 2.5 + st.phase) * 0.35;
-      ctx.fillStyle = `rgba(255, 245, 210, ${tw})`;
-      ctx.beginPath();
-      ctx.arc(x + 12 + st.rx * (w - 24), y + 14 + st.ry * (h * 0.45), st.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-
-    // Leaded arch & mullions
-    ctx.strokeStyle = "#241810";
-    ctx.lineWidth = 3;
-    ctx.stroke();
-
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(x + w / 2, y);
-    ctx.lineTo(x + w / 2, y + h);
-    ctx.moveTo(x, y + h * 0.45);
-    ctx.lineTo(x + w, y + h * 0.45);
-    ctx.moveTo(x, y + h * 0.72);
-    ctx.lineTo(x + w, y + h * 0.72);
-    ctx.stroke();
-
-    // Stone sill
-    ctx.fillStyle = "#5a4636";
-    ctx.fillRect(x - 8, y + h - 4, w + 16, 12);
-    ctx.restore();
-  }
-
-  function drawBalconyArch(x, y, w, h) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(x, y + h);
-    ctx.lineTo(x, y + w * 0.48);
-    ctx.arc(x + w / 2, y + w * 0.48, w / 2, Math.PI, 0);
-    ctx.lineTo(x + w, y + h);
-    ctx.closePath();
-
-    const nightGrad = ctx.createLinearGradient(x, y, x, y + h);
-    nightGrad.addColorStop(0, "#121b33");
-    nightGrad.addColorStop(0.7, "#243459");
-    nightGrad.addColorStop(1, "#4e4756");
-    ctx.fillStyle = nightGrad;
-    ctx.fill();
-
-    ctx.save();
-    ctx.clip();
-    // Crescent moon & stars
-    ctx.fillStyle = "#f5e3ad";
-    ctx.beginPath();
-    ctx.arc(x + w * 0.66, y + 40, 11, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#17223e";
-    ctx.beginPath();
-    ctx.arc(x + w * 0.66 + 4, y + 37, 9.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    for (let i = 8; i < state.particles.stars.length; i++) {
-      const st = state.particles.stars[i];
-      const tw = 0.35 + Math.sin(state.time * 2.2 + st.phase) * 0.4;
-      ctx.fillStyle = `rgba(245, 238, 210, ${tw})`;
-      ctx.beginPath();
-      ctx.arc(x + 10 + st.rx * (w - 20), y + 12 + st.ry * (h * 0.65), st.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Distant twilight rooftops/hills
-    ctx.fillStyle = "#1c1a29";
-    ctx.beginPath();
-    ctx.moveTo(x, y + h);
-    ctx.lineTo(x, y + h - 28);
-    ctx.lineTo(x + w * 0.35, y + h - 42);
-    ctx.lineTo(x + w * 0.7, y + h - 24);
-    ctx.lineTo(x + w, y + h - 36);
-    ctx.lineTo(x + w, y + h);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
-    // Wooden arch trim & low parapet rail
-    ctx.strokeStyle = "#3a2517";
-    ctx.lineWidth = 4;
-    ctx.stroke();
-    ctx.fillStyle = "#4d3320";
-    ctx.fillRect(x - 6, y + h - 18, w + 12, 20);
-    ctx.strokeStyle = "#23150c";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(x - 6, y + h - 18, w + 12, 20);
-    ctx.restore();
-  }
-
-  function drawWoodenLoftBridge() {
-    ctx.save();
-    // Upper ceiling rafters
-    ctx.fillStyle = "#170f0a";
-    ctx.fillRect(0, 0, CANVAS_W, 40);
-
-    // Diagonal truss beams meeting bridge
-    ctx.strokeStyle = "#261910";
-    ctx.lineWidth = 14;
-    for (let x = 85; x <= 880; x += 195) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x - 36, 60);
-      ctx.stroke();
-    }
-
-    // Elevated wooden loft bridge / catwalk spanning across the loft
-    const by = 56;
-    ctx.fillStyle = "#3d2819";
-    ctx.fillRect(0, by, CANVAS_W, 14);
-    ctx.fillStyle = "#26180f";
-    ctx.fillRect(0, by + 12, CANVAS_W, 4);
-
-    // Handrail & wooden bridge balusters
-    ctx.fillStyle = "#4e3422";
-    ctx.fillRect(0, by - 18, CANVAS_W, 5);
-    ctx.fillStyle = "#3a2517";
-    for (let px = 18; px < CANVAS_W; px += 34) {
-      ctx.fillRect(px, by - 13, 5, 13);
-    }
-
-    // Curved wooden arch support corbels beneath the bridge
-    ctx.strokeStyle = "#332115";
-    ctx.lineWidth = 8;
-    for (const cx of [185, 455, 745]) {
-      ctx.beginPath();
-      ctx.arc(cx, by + 34, 24, Math.PI, Math.PI * 1.5);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx + 10, by + 34, 24, Math.PI * 1.5, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // Two gently swaying brass hanging lanterns under the wooden bridge
-    drawHangingLantern(172, by + 14, 0.3);
-    drawHangingLantern(748, by + 14, 1.9);
-    ctx.restore();
-  }
-
   function drawHangingLantern(x, y, phase) {
     const swing = Math.sin(state.time * 1.6 + phase) * 3;
     const lx = x + swing;
@@ -3793,98 +4113,6 @@
     ctx.fillRect(lx - 4, ly - 6, 8, 11);
     ctx.fillStyle = PALETTE.brass;
     ctx.fillRect(lx - 6, ly + 5, 12, 3);
-  }
-
-  function drawSecondaryLoom(x, y, w, h) {
-    ctx.save();
-    // Wooden frame uprights & crossbars
-    ctx.fillStyle = "#462e1d";
-    ctx.fillRect(x, y, 10, h);
-    ctx.fillRect(x + w - 10, y, 10, h);
-    ctx.fillRect(x - 4, y + 4, w + 8, 12);
-    ctx.fillRect(x - 4, y + h - 14, w + 8, 12);
-
-    // Carved wooden bridge bar mid-frame
-    ctx.fillStyle = "#6c482d";
-    ctx.fillRect(x + 8, y + 66, w - 16, 7);
-
-    // Subtle glowing warp strings
-    ctx.strokeStyle = "rgba(235, 212, 165, 0.35)";
-    ctx.lineWidth = 1;
-    for (let sx = x + 16; sx <= x + w - 16; sx += 8) {
-      ctx.beginPath();
-      ctx.moveTo(sx, y + 16);
-      ctx.lineTo(sx, y + h - 14);
-      ctx.stroke();
-    }
-
-    // Woven geometric textile panel on lower half
-    const tx = x + 12;
-    const ty = y + 76;
-    const tw = w - 24;
-    const th = h - 92;
-    ctx.fillStyle = "#7a322b";
-    ctx.fillRect(tx, ty, tw, th);
-
-    // Saffron & indigo chevron textile bands
-    ctx.strokeStyle = "#e2a732";
-    ctx.lineWidth = 2;
-    for (let row = 0; row < 3; row++) {
-      const ry = ty + 14 + row * 20;
-      ctx.beginPath();
-      ctx.moveTo(tx + 4, ry);
-      ctx.lineTo(tx + tw * 0.25, ry - 7);
-      ctx.lineTo(tx + tw * 0.5, ry);
-      ctx.lineTo(tx + tw * 0.75, ry - 7);
-      ctx.lineTo(tx + tw - 4, ry);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  function drawFloorRug(x, y, w, h) {
-    ctx.save();
-    // Fringe tassels along left & right edges
-    ctx.strokeStyle = "#d9c8a2";
-    ctx.lineWidth = 1.5;
-    for (let fy = y + 6; fy < y + h - 4; fy += 6) {
-      ctx.beginPath();
-      ctx.moveTo(x - 9, fy);
-      ctx.lineTo(x, fy);
-      ctx.moveTo(x + w, fy);
-      ctx.lineTo(x + w + 9, fy);
-      ctx.stroke();
-    }
-
-    // Crimson outer field & brass woven border
-    ctx.fillStyle = "#5c2723";
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = "#c99b48";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x + 5, y + 5, w - 10, h - 10);
-
-    // Indigo inner weave
-    ctx.fillStyle = "#263b5c";
-    ctx.fillRect(x + 16, y + 13, w - 32, h - 26);
-
-    // Stepped diamond medallions & corner triangles
-    ctx.fillStyle = "#d4a853";
-    for (let cx = x + 48; cx < x + w - 28; cx += 48) {
-      ctx.beginPath();
-      ctx.moveTo(cx, y + h / 2 - 12);
-      ctx.lineTo(cx + 13, y + h / 2);
-      ctx.lineTo(cx, y + h / 2 + 12);
-      ctx.lineTo(cx - 13, y + h / 2);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = "#9c3932";
-      ctx.beginPath();
-      ctx.arc(cx, y + h / 2, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#d4a853";
-    }
-    ctx.restore();
   }
 
   function drawHangingSkeins() {
@@ -4409,17 +4637,25 @@
           ctx.closePath();
           ctx.fill();
         }
-        if (state.level === 5 && state.mode === "loft" && !state.paused && (!state.hoveredHotspot || state.hoveredHotspot.id !== "great_loom")) {
+        if (state.mode === "loft" && !state.paused && (!state.hoveredHotspot || state.hoveredHotspot.id !== "great_loom")) {
           const by = y - 34 + Math.sin(state.time * 3.2) * 3;
+          const label =
+            state.level === 3
+              ? "Level 3: Click Loom [E]"
+              : state.level === 4
+                ? "Level 4: Shifting Loom [E]"
+                : "Level 5: Grand Loom [E]";
+          const strokeCol = state.level === 3 ? "#b06ee6" : state.level === 4 ? "#e8a838" : "#f3cf7a";
+          const textCol = state.level === 3 ? "#e5c8ff" : state.level === 4 ? "#ffd782" : "#ffe599";
           ctx.fillStyle = "rgba(28, 20, 14, 0.94)";
           ctx.fillRect(x + w / 2 - 80, by, 160, 22);
-          ctx.strokeStyle = "#f3cf7a";
+          ctx.strokeStyle = strokeCol;
           ctx.lineWidth = 1.4;
           ctx.strokeRect(x + w / 2 - 80, by, 160, 22);
-          ctx.fillStyle = "#ffe599";
+          ctx.fillStyle = textCol;
           ctx.font = "bold 11.5px 'Segoe UI', system-ui, sans-serif";
           ctx.textAlign = "center";
-          ctx.fillText("Level 5: Grand Loom [E]", x + w / 2, by + 15);
+          ctx.fillText(label, x + w / 2, by + 15);
         }
       }
     }
@@ -4520,6 +4756,8 @@
       ctx.globalAlpha = 0.55;
     }
     ctx.translate(p.x, p.y);
+    const lean = Math.max(-0.045, Math.min(0.045, (p.vx || 0) * 0.00024));
+    ctx.rotate(lean);
 
     // Soft ground shadow
     ctx.fillStyle = "rgba(10, 6, 4, 0.38)";
@@ -4680,10 +4918,11 @@
   }
 
   function drawSunbeamsAndDust() {
+    const theme = getLevelTheme();
     ctx.save();
     const beamGrad = ctx.createLinearGradient(220, 60, 480, 430);
-    beamGrad.addColorStop(0, "rgba(246, 206, 126, 0.16)");
-    beamGrad.addColorStop(1, "rgba(246, 206, 126, 0.0)");
+    beamGrad.addColorStop(0, theme.beamColor);
+    beamGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = beamGrad;
     ctx.beginPath();
     ctx.moveTo(192, 120);
@@ -4694,7 +4933,7 @@
     ctx.fill();
 
     for (const d of state.particles.dust) {
-      ctx.fillStyle = `rgba(255, 234, 185, ${d.alpha})`;
+      ctx.fillStyle = `rgba(${theme.dustRgb}, ${d.alpha})`;
       ctx.beginPath();
       ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
       ctx.fill();
