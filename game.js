@@ -74,40 +74,59 @@
     },
   ];
 
-  // Level 2 cycling barriers: Red -> Amber -> Cyan (each 4.2s: 1.2s warning + 3.0s active)
+  // Animated 3-phase barrier cycle: Cyan (Safe) -> Amber (Warning) -> Red (Dangerous)
   const BARRIER_PHASES = [
     {
-      id: "red",
-      name: "RED BARRIER",
-      color: "#e05a52",
-      fill: "rgba(224, 90, 82, 0.24)",
-      warnFill: "rgba(224, 90, 82, 0.09)",
-      minRatio: 0.6,
-      maxRatio: 0.8,
-      safeNotch: 4, // 1:1
-      hint: "Red covers 2:3–3:4. Move bridges clear!",
+      id: "cyan",
+      name: "CYAN PHASE",
+      status: "SAFE",
+      dangerous: false,
+      color: "#3cc8d8",
+      fill: "rgba(60, 200, 216, 0.16)",
+      badgeBg: "#11323a",
+      badgeText: "#8ef1fc",
+      hint: "CYAN (Safe): Move bridges freely across zones!",
     },
     {
       id: "amber",
-      name: "AMBER BARRIER",
+      name: "AMBER PHASE",
+      status: "WARNING",
+      dangerous: false,
       color: "#e8a838",
-      fill: "rgba(232, 168, 56, 0.24)",
-      warnFill: "rgba(232, 168, 56, 0.09)",
-      minRatio: 0.3,
-      maxRatio: 0.56,
-      safeNotch: 4, // 1:1
-      hint: "Amber covers 1:3–1:2. Dodge to 2:3 or 1:1!",
+      fill: "rgba(232, 168, 56, 0.22)",
+      badgeBg: "#3a250b",
+      badgeText: "#ffd782",
+      hint: "AMBER (Warning): Turning Red soon — move clear!",
     },
     {
-      id: "cyan",
-      name: "CYAN BARRIER",
-      color: "#3cc8d8",
-      fill: "rgba(60, 200, 216, 0.24)",
-      warnFill: "rgba(60, 200, 216, 0.09)",
-      minRatio: 0.72,
-      maxRatio: 1.03,
-      safeNotch: 1, // 1:2
-      hint: "Cyan clears 1:3 & 2:3 — lock BOTH bridges fast!",
+      id: "red",
+      name: "RED PHASE",
+      status: "DANGEROUS",
+      dangerous: true,
+      color: "#e05a52",
+      fill: "rgba(224, 90, 82, 0.30)",
+      badgeBg: "#4a1412",
+      badgeText: "#ffb6b1",
+      hint: "RED (Dangerous): Barrier locked — bridge blocked!",
+    },
+  ];
+
+  // Rotating monochord zone spans guarded per Cyan -> Amber -> Red round
+  const BARRIER_ZONES_L2 = [
+    { zones: [{ minRatio: 0.6, maxRatio: 0.8 }], safeNotch: 4 },
+    { zones: [{ minRatio: 0.3, maxRatio: 0.56 }], safeNotch: 4 },
+    { zones: [{ minRatio: 0.72, maxRatio: 1.03 }], safeNotch: 1 },
+  ];
+
+  const BARRIER_ZONES_L4_L5 = [
+    { zones: [{ minRatio: 0.63, maxRatio: 0.79 }], safeNotch: 2 },
+    { zones: [{ minRatio: 0.30, maxRatio: 0.54 }], safeNotch: 4 },
+    {
+      zones: [
+        { minRatio: 0.22, maxRatio: 0.29 },
+        { minRatio: 0.80, maxRatio: 1.03 },
+      ],
+      safeNotch: 3,
     },
   ];
 
@@ -137,43 +156,6 @@
     {
       name: "Set B",
       targets: [1, 4, 2, 5], // 1:3, 3:4, 1:2, 5:6
-    },
-  ];
-
-  // Level 4 faster Red -> Amber -> Cyan barriers (2.8s cycle: 0.95s warn + 1.85s active)
-  const LEVEL4_BARRIERS = [
-    {
-      id: "red",
-      name: "RED BARRIER",
-      color: "#e05a52",
-      fill: "rgba(224, 90, 82, 0.25)",
-      warnFill: "rgba(224, 90, 82, 0.10)",
-      zones: [{ minRatio: 0.63, maxRatio: 0.79 }],
-      safeNotch: 2, // 1:2
-      hint: "Red guards 2:3–3:4! Use narrow left/right pockets.",
-    },
-    {
-      id: "amber",
-      name: "AMBER BARRIER",
-      color: "#e8a838",
-      fill: "rgba(232, 168, 56, 0.25)",
-      warnFill: "rgba(232, 168, 56, 0.10)",
-      zones: [{ minRatio: 0.30, maxRatio: 0.54 }],
-      safeNotch: 4, // 3:4
-      hint: "Amber guards 1:3–1:2! Slip into 1:4 or 2:3–5:6.",
-    },
-    {
-      id: "cyan",
-      name: "CYAN BARRIER",
-      color: "#3cc8d8",
-      fill: "rgba(60, 200, 216, 0.25)",
-      warnFill: "rgba(60, 200, 216, 0.10)",
-      zones: [
-        { minRatio: 0.22, maxRatio: 0.29 },
-        { minRatio: 0.80, maxRatio: 1.03 },
-      ],
-      safeNotch: 3, // 2:3
-      hint: "Cyan pinches edges — safe pocket at 1:3–3:4!",
     },
   ];
 
@@ -973,8 +955,8 @@
           targetRatio = "1:3 & 2:3 (Solved!)";
         } else {
           const s = LEVEL2_STRINGS[state.loom.activeString] || LEVEL2_STRINGS[0];
-          objective = `${b.phase.name}: Tune ${s.name}`;
-          targetRatio = `I: 1:3 · II: 2:3 (${b.armed ? "ACTIVE" : "WARN"})`;
+          objective = `${b.phase.name} (${b.phase.status}): Tune ${s.name}`;
+          targetRatio = `I: 1:3 · II: 2:3 (${b.phase.status})`;
         }
       } else {
         objective = "Open Great Loom (Barriers Active)";
@@ -1249,24 +1231,42 @@
   function getBarrierState() {
     const isL5 = state.level === 5;
     const isL4 = state.level === 4;
-    const PHASE_LEN = isL5 ? 2.55 : isL4 ? 2.8 : 4.2;
-    const WARN_LEN = isL5 ? 0.85 : isL4 ? 0.95 : 1.2;
-    const phases = isL4 || isL5 ? LEVEL4_BARRIERS : BARRIER_PHASES;
-    const idx = Math.floor(state.barrierTime / PHASE_LEN) % phases.length;
-    const elapsed = state.barrierTime % PHASE_LEN;
-    const armed = elapsed >= WARN_LEN;
-    const timeLeft = PHASE_LEN - elapsed;
-    const warnLeft = Math.max(0, WARN_LEN - elapsed);
-    const phase = phases[idx];
-    const zones = phase.zones || [{ minRatio: phase.minRatio, maxRatio: phase.maxRatio }];
+    const cyanLen = isL5 ? 1.0 : isL4 ? 1.15 : 1.6;
+    const amberLen = isL5 ? 0.85 : isL4 ? 0.9 : 1.2;
+    const redLen = isL5 ? 1.5 : isL4 ? 1.65 : 2.0;
+    const cycleLen = cyanLen + amberLen + redLen;
+
+    const zoneSets = isL4 || isL5 ? BARRIER_ZONES_L4_L5 : BARRIER_ZONES_L2;
+    const roundIdx = Math.floor(state.barrierTime / cycleLen);
+    const zoneDef = zoneSets[roundIdx % zoneSets.length];
+    const elapsed = state.barrierTime % cycleLen;
+
+    let phaseIdx = 0;
+    let timeLeft = 0;
+    let progress = 0;
+    if (elapsed < cyanLen) {
+      phaseIdx = 0; // Cyan = Safe
+      timeLeft = cyanLen - elapsed;
+      progress = elapsed / cyanLen;
+    } else if (elapsed < cyanLen + amberLen) {
+      phaseIdx = 1; // Amber = Warning
+      timeLeft = cyanLen + amberLen - elapsed;
+      progress = (elapsed - cyanLen) / amberLen;
+    } else {
+      phaseIdx = 2; // Red = Dangerous
+      timeLeft = cycleLen - elapsed;
+      progress = (elapsed - cyanLen - amberLen) / redLen;
+    }
+
+    const basePhase = BARRIER_PHASES[phaseIdx];
+    const phase = { ...basePhase, safeNotch: zoneDef.safeNotch };
     return {
-      phaseIdx: idx,
+      phaseIdx,
       phase,
-      zones,
-      armed,
+      zones: zoneDef.zones,
+      armed: phase.dangerous,
       timeLeft,
-      warnLeft,
-      progress: elapsed / PHASE_LEN,
+      progress,
     };
   }
 
@@ -4164,12 +4164,12 @@
       state.level === 1
         ? "One string, two fixed nodes, one movable bridge. Slide the bridge to 1:2 (halfway) to complete Level 1."
         : state.level === 2
-          ? "Red, Amber & Cyan barriers cycle across the warp! Reposition bridges quickly to lock 1:3 and 2:3."
+          ? "Barriers cycle Cyan (Safe) -> Amber (Warning) -> Red (Dangerous). Move bridges through Safe/Warning phases!"
           : state.level === 3
             ? "Tune all 4 bridges (3:4, 2:3, 1:2, 1:3) around the moving tangled warp snares, then press Enter to weave!"
             : state.level === 4
-              ? "7-node monochord: faster barriers, moving knots & shifting target sets! Tune all 4 cleanly, then press Enter."
-              : "Complete all 3 ratio objectives (I · II · III) past Red/Amber/Cyan barriers & tangled warp snares!",
+              ? "Fast Cyan (Safe) -> Amber (Warn) -> Red (Danger) cycles, moving knots & shifting targets! Tune cleanly [Enter]."
+              : "Complete all 3 ratio objectives past Cyan/Amber/Red barriers & tangled warp snares!",
       board.x + 24,
       board.y + 54
     );
@@ -4217,11 +4217,11 @@
 
       // Tangled warp threads crossing behind the monochord strings
       ctx.save();
-      const tangledCols = ["#e05a52", "#e8a838", "#3cc8d8"];
+      const tangledCols = ["#3cc8d8", "#e8a838", "#e05a52"];
       for (let t = 0; t < 3; t++) {
-        ctx.strokeStyle = tangledCols[t];
-        ctx.globalAlpha = t === activeBarrier.phaseIdx ? (activeBarrier.armed ? 0.55 : 0.35) : 0.16;
-        ctx.lineWidth = t === activeBarrier.phaseIdx && activeBarrier.armed ? 2.4 : 1.5;
+        ctx.strokeStyle = ph.color;
+        ctx.globalAlpha = ph.dangerous ? 0.55 : ph.warning ? 0.36 : 0.22;
+        ctx.lineWidth = ph.dangerous ? 2.3 : 1.5;
         ctx.beginPath();
         ctx.moveTo(stringLeft + 18 + t * 135, 134);
         ctx.bezierCurveTo(
@@ -4236,10 +4236,10 @@
       }
       ctx.restore();
 
-      // Cycling Barrier Zone(s) (Red, Amber, or Cyan)
-      const zoneY = state.level === 4 ? 124 : 126;
-      const zoneH = state.level === 4 ? 222 : 204;
-      const warnPulse = 0.5 + 0.5 * Math.sin(state.time * 14);
+      // Animated Color-Coded Barrier Zone(s): Cyan (Safe) -> Amber (Warning) -> Red (Dangerous)
+      const zoneY = state.level >= 4 ? 124 : 126;
+      const zoneH = state.level >= 4 ? 222 : 204;
+      const pulse = 0.5 + 0.5 * Math.sin(state.time * (ph.dangerous ? 10 : 14));
 
       activeBarrier.zones.forEach((zone, zIdx) => {
         const bx1 = stringLeft + Math.max(activeNotches[0].ratio - 0.03, zone.minRatio) * stringLen - 6;
@@ -4247,34 +4247,79 @@
         const bw = Math.max(24, bx2 - bx1);
 
         ctx.save();
-        ctx.fillStyle = activeBarrier.armed ? ph.fill : ph.warnFill;
+        ctx.fillStyle = ph.fill;
         ctx.fillRect(bx1, zoneY, bw, zoneH);
+
+        // Animated phase pattern clipped cleanly inside barrier rectangle
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(bx1, zoneY, bw, zoneH);
+        ctx.clip();
+        if (ph.dangerous) {
+          // Red = Dangerous: fast scrolling hazard stripes & intense edge glow
+          ctx.strokeStyle = "rgba(255, 118, 108, 0.34)";
+          ctx.lineWidth = 4;
+          const offset = (state.time * 48) % 24;
+          for (let sx = bx1 - zoneH; sx < bx2 + zoneH; sx += 24) {
+            ctx.beginPath();
+            ctx.moveTo(sx + offset, zoneY);
+            ctx.lineTo(sx + offset + zoneH * 0.45, zoneY + zoneH);
+            ctx.stroke();
+          }
+        } else if (ph.warning) {
+          // Amber = Warning: scrolling chevron caution stripes
+          ctx.strokeStyle = `rgba(246, 194, 84, ${0.22 + pulse * 0.2})`;
+          ctx.lineWidth = 2.5;
+          const offset = (state.time * 32) % 18;
+          for (let sx = bx1 - zoneH; sx < bx2 + zoneH; sx += 18) {
+            ctx.beginPath();
+            ctx.moveTo(sx + offset, zoneY);
+            ctx.lineTo(sx + offset + zoneH * 0.35, zoneY + zoneH);
+            ctx.stroke();
+          }
+        } else {
+          // Cyan = Safe: calm flowing harmonic waves indicating free bridge passage
+          ctx.strokeStyle = "rgba(110, 240, 255, 0.28)";
+          ctx.lineWidth = 1.6;
+          for (let wy = zoneY + 18; wy < zoneY + zoneH - 12; wy += 28) {
+            ctx.beginPath();
+            for (let rx = 0; rx <= bw; rx += 8) {
+              const yOff = Math.sin(rx * 0.08 + state.time * 4.5 + wy * 0.04) * 3.5;
+              if (rx === 0) ctx.moveTo(bx1 + rx, wy + yOff);
+              else ctx.lineTo(bx1 + rx, wy + yOff);
+            }
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+
+        // Outer barrier frame indicator
         ctx.strokeStyle = ph.color;
-        ctx.lineWidth = activeBarrier.armed ? 2.4 : 1.5;
-        if (!activeBarrier.armed) {
-          ctx.setLineDash([6, 4]);
-          ctx.globalAlpha = 0.55 + warnPulse * 0.4;
+        ctx.lineWidth = ph.dangerous ? 2.5 : ph.warning ? 2.0 : 1.5;
+        if (!ph.dangerous) {
+          ctx.setLineDash(ph.warning ? [7, 4] : [4, 5]);
+          ctx.globalAlpha = ph.warning ? 0.65 + pulse * 0.35 : 0.72;
         }
         ctx.strokeRect(bx1, zoneY, bw, zoneH);
         ctx.setLineDash([]);
 
+        // Visual indicator pill at top of barrier zone
         if (zIdx === 0 || bw >= 86) {
           ctx.globalAlpha = 1;
-          const tagW = Math.min(118, Math.max(76, bw - 4));
-          ctx.fillStyle = activeBarrier.armed ? ph.color : "#241911";
-          ctx.fillRect(bx1 + bw / 2 - tagW / 2, zoneY + 2, tagW, 17);
+          const tagW = Math.min(126, Math.max(82, bw - 4));
+          ctx.fillStyle = ph.dangerous ? ph.color : ph.badgeBg;
+          ctx.fillRect(bx1 + bw / 2 - tagW / 2, zoneY + 2, tagW, 18);
           ctx.strokeStyle = ph.color;
-          ctx.lineWidth = 1;
-          ctx.strokeRect(bx1 + bw / 2 - tagW / 2, zoneY + 2, tagW, 17);
-          ctx.fillStyle = activeBarrier.armed ? "#150c09" : ph.color;
+          ctx.lineWidth = 1.1;
+          ctx.strokeRect(bx1 + bw / 2 - tagW / 2, zoneY + 2, tagW, 18);
+          ctx.fillStyle = ph.dangerous ? "#180a08" : ph.badgeText;
           ctx.font = "bold 9.5px 'Segoe UI', system-ui, sans-serif";
           ctx.textAlign = "center";
+          const icon = ph.dangerous ? "✖" : ph.warning ? "⚠" : "✓";
           ctx.fillText(
-            activeBarrier.armed
-              ? `${ph.name.replace(" BARRIER", "")} ACTIVE`
-              : `${ph.name.replace(" BARRIER", "")} ${activeBarrier.warnLeft.toFixed(1)}s`,
+            `${icon} ${ph.id.toUpperCase()} · ${ph.status} ${activeBarrier.timeLeft.toFixed(1)}s`,
             bx1 + bw / 2,
-            zoneY + 14
+            zoneY + 14.5
           );
         }
         ctx.restore();
@@ -4576,15 +4621,15 @@
       BARRIER_PHASES.forEach((ph, idx) => {
         const px = startX + idx * (pillW + 8);
         const isCurrent = b.phaseIdx === idx;
-        ctx.fillStyle = isCurrent ? (b.armed ? ph.fill : ph.warnFill) : "#1d140e";
+        ctx.fillStyle = isCurrent ? ph.fill : "#1d140e";
         ctx.fillRect(px, pillY, pillW, 24);
         ctx.strokeStyle = isCurrent ? ph.color : "#4d3726";
-        ctx.lineWidth = isCurrent ? 2 : 1;
+        ctx.lineWidth = isCurrent ? 2.2 : 1;
         ctx.strokeRect(px, pillY, pillW, 24);
         ctx.fillStyle = isCurrent ? "#fff7e6" : "#8f7f67";
-        ctx.font = "bold 11px 'Segoe UI', system-ui, sans-serif";
+        ctx.font = "bold 10.5px 'Segoe UI', system-ui, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText(`${idx + 1}. ${ph.id.toUpperCase()}`, px + pillW / 2, pillY + 16);
+        ctx.fillText(`${ph.id.toUpperCase()} · ${ph.status}`, px + pillW / 2, pillY + 16);
       });
 
       // Phase countdown bar & hint
@@ -4641,7 +4686,7 @@
       ctx.font = "bold 10px 'Segoe UI', system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(
-        `${b.phase.name} (${b.armed ? "ACTIVE" : "WARN"} ${b.timeLeft.toFixed(1)}s)`,
+        `${b.phase.id.toUpperCase()} · ${b.phase.status} (${b.timeLeft.toFixed(1)}s)`,
         board.x + 24 + halfW / 2,
         stripY + 13.5
       );
@@ -4680,7 +4725,7 @@
       ctx.font = "bold 10px 'Segoe UI', system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(
-        `${b.phase.name} (${b.armed ? "ACTIVE" : "WARN"} ${b.timeLeft.toFixed(1)}s)`,
+        `${b.phase.id.toUpperCase()} · ${b.phase.status} (${b.timeLeft.toFixed(1)}s)`,
         board.x + 24 + barrierW / 2,
         stripY + 13.5
       );
