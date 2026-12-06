@@ -1399,6 +1399,11 @@
     state.lives = state.maxLives;
     state.loseReason = null;
     state.paused = false;
+    state.player.x = 200;
+    state.player.y = 396;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.target = null;
     if (lvl <= 1) {
       resetGame();
       state.mode = "loom";
@@ -1422,6 +1427,7 @@
       state.score = savedScore;
       state.mode = "loom";
     }
+    triggerTransition(0.35);
     saveCurrentScore();
     syncHUD();
   }
@@ -1541,6 +1547,7 @@
   }
 
   function resetLoomBridges(notches, bridgeRatios) {
+    state.flags.tapestryCompleted = false;
     state.levelStartTime = state.elapsedTime;
     state.levelTimeLimit = LEVEL_TIME_LIMITS[state.level] || 150;
     state.levelTimeRemaining = state.levelTimeLimit;
@@ -3257,7 +3264,7 @@
     }
     if (state.mode === "loft" || state.mode === "loom") {
       state.elapsedTime += dt;
-      if (!state.flags.tapestryCompleted && !state.loom.weaving) {
+      if (!state.flags.tapestryCompleted && !state.loom.weaving && !(state.level <= 2 && isLoomSolved())) {
         state.levelTimeRemaining = Math.max(0, state.levelTimeRemaining - dt);
         if (state.levelTimeRemaining <= 0) {
           triggerGameOver(
